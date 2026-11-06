@@ -8,6 +8,7 @@ import 'screens/details_screen.dart';
 import 'screens/tabs.dart';
 import 'ui/motion.dart';
 import 'ui/tokens.dart';
+import 'ui/widgets.dart';
 
 void main() => runApp(const AniSteamApp());
 
@@ -22,21 +23,40 @@ class AniSteamApp extends StatelessWidget {
           useMaterial3: true,
           brightness: Brightness.dark,
           scaffoldBackgroundColor: bg,
-          colorScheme: ColorScheme.fromSeed(seedColor: lime, brightness: Brightness.dark),
+          colorScheme: ColorScheme.fromSeed(
+            seedColor: lime,
+            brightness: Brightness.dark,
+            surface: surface,
+          ),
           appBarTheme: const AppBarTheme(
             backgroundColor: bg,
             surfaceTintColor: Colors.transparent,
+            elevation: 0,
+            centerTitle: false,
           ),
           cardTheme: CardThemeData(
             color: surface,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            elevation: 0,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(cardRadius),
+              side: const BorderSide(color: hairline),
+            ),
           ),
           inputDecorationTheme: InputDecorationTheme(
             filled: true,
-            fillColor: surface,
+            fillColor: surfaceHigh,
+            hintStyle: const TextStyle(color: muted, fontSize: 14),
             border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(20),
               borderSide: BorderSide.none,
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(20),
+              borderSide: const BorderSide(color: hairline),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(20),
+              borderSide: BorderSide(color: lime.withValues(alpha: 0.7), width: 1.5),
             ),
           ),
         ),
@@ -69,11 +89,13 @@ class _AppShellState extends State<AppShell> {
       final prefs = await SharedPreferences.getInstance();
       final rawHistory = prefs.getString(_historyKey);
       final rawMode = prefs.getString('anisteam_source_mode');
-      final decoded = rawHistory == null ? <Anime>[] : (jsonDecode(rawHistory) as List)
-          .whereType<Map>()
-          .map((item) => Anime.fromJson(Map<String, dynamic>.from(item)))
-          .where((item) => item.url.startsWith('http'))
-          .toList();
+      final decoded = rawHistory == null
+          ? <Anime>[]
+          : (jsonDecode(rawHistory) as List)
+              .whereType<Map>()
+              .map((item) => Anime.fromJson(Map<String, dynamic>.from(item)))
+              .where((item) => item.url.startsWith('http'))
+              .toList();
       if (!mounted) return;
       setState(() {
         _history = decoded;
@@ -133,10 +155,17 @@ class _AppShellState extends State<AppShell> {
     _openAnime(anime, 'history:${anime.url}');
   }
 
+  void _recordWatchAndOpen(Anime anime) {
+    _recordWatch(anime);
+    _openAnime(anime, 'continue:${anime.url}');
+  }
+
   @override
   Widget build(BuildContext context) {
     if (!_ready) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator(color: lime)));
+      return const Scaffold(
+        body: Center(child: LogoLoader(size: 46)),
+      );
     }
 
     final pages = <Widget>[
@@ -153,38 +182,40 @@ class _AppShellState extends State<AppShell> {
         onOpen: _openHistoryAnime,
         onRemove: _removeHistory,
         onRestore: (item, index) => _recordWatch(item),
+        onExplore: () => setState(() => _tab = 0),
       ),
       SettingsTab(sourceMode: _sourceMode, onMode: _setSourceMode),
     ];
 
     return Scaffold(
+      extendBody: true,
       body: IndexedStack(index: _tab, children: pages),
-      bottomNavigationBar: SafeArea(
-        top: false,
-        child: Container(
-          decoration: const BoxDecoration(
-            color: bg,
-            border: Border(top: BorderSide(color: hairline)),
+      bottomNavigationBar: FloatingNavBar(
+        index: _tab,
+        onChanged: (index) => setState(() => _tab = index),
+        items: const [
+          NavItem(
+            icon: Icons.home_outlined,
+            selectedIcon: Icons.home_rounded,
+            label: 'Home',
           ),
-          child: NavigationBar(
-            selectedIndex: _tab,
-            onDestinationSelected: (index) => setState(() => _tab = index),
-            backgroundColor: bg,
-            indicatorColor: lime.withValues(alpha: .14),
-            destinations: const [
-              NavigationDestination(icon: Icon(Icons.home_rounded), label: 'Home'),
-              NavigationDestination(icon: Icon(Icons.search_rounded), label: 'Search'),
-              NavigationDestination(icon: Icon(Icons.history_rounded), label: 'History'),
-              NavigationDestination(icon: Icon(Icons.tune_rounded), label: 'Settings'),
-            ],
+          NavItem(
+            icon: Icons.search_rounded,
+            selectedIcon: Icons.search_rounded,
+            label: 'Search',
           ),
-        ),
+          NavItem(
+            icon: Icons.history_rounded,
+            selectedIcon: Icons.history_rounded,
+            label: 'History',
+          ),
+          NavItem(
+            icon: Icons.tune_rounded,
+            selectedIcon: Icons.tune_rounded,
+            label: 'Settings',
+          ),
+        ],
       ),
     );
-  }
-
-  void _recordWatchAndOpen(Anime anime) {
-    _recordWatch(anime);
-    _openAnime(anime, 'continue:${anime.url}');
   }
 }

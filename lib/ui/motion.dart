@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -32,8 +33,8 @@ class FadeSlideIn extends StatefulWidget {
     super.key,
     required this.child,
     this.delay = Duration.zero,
-    this.duration = const Duration(milliseconds: 560),
-    this.offset = const Offset(0, 22),
+    this.duration = const Duration(milliseconds: 540),
+    this.offset = const Offset(0, 20),
     this.beginScale = 1.0,
   });
 
@@ -138,7 +139,7 @@ class _PressableState extends State<Pressable> {
             },
       child: AnimatedScale(
         scale: _down ? widget.scale : 1.0,
-        duration: Duration(milliseconds: _down ? 90 : 320),
+        duration: Duration(milliseconds: _down ? 90 : 280),
         curve: _down ? Curves.easeOut : Curves.easeOutBack,
         child: widget.child,
       ),
@@ -179,7 +180,7 @@ class _ShimmerState extends State<Shimmer> with SingleTickerProviderStateMixin {
           return LinearGradient(
             begin: Alignment(-1.6 + 3.2 * t, -0.3),
             end: Alignment(-0.6 + 3.2 * t, 0.3),
-            colors: const [Color(0xFF1B202B), Color(0xFF2C3345), Color(0xFF1B202B)],
+            colors: const [Color(0xFF141822), Color(0xFF262E3F), Color(0xFF141822)],
             stops: const [0.15, 0.5, 0.85],
           ).createShader(rect);
         },
@@ -206,7 +207,7 @@ class ShimmerBox extends StatelessWidget {
       );
 }
 
-/// Slowly drifting colour orbs. Painted, not blurred, so it stays cheap.
+/// Slowly drifting colour orbs. Painted, not blurred, so it stays performant.
 class Aurora extends StatefulWidget {
   const Aurora({
     super.key,
@@ -297,7 +298,7 @@ class PulseGlow extends StatefulWidget {
 class _PulseGlowState extends State<PulseGlow> with SingleTickerProviderStateMixin {
   late final AnimationController _c = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 1500),
+    duration: const Duration(milliseconds: 1600),
   )..repeat(reverse: true);
 
   @override
@@ -318,8 +319,8 @@ class _PulseGlowState extends State<PulseGlow> with SingleTickerProviderStateMix
             borderRadius: BorderRadius.circular(widget.radius),
             boxShadow: [
               BoxShadow(
-                color: widget.color.withValues(alpha: 0.16 + 0.22 * t),
-                blurRadius: 8 + 16 * t,
+                color: widget.color.withValues(alpha: 0.16 + 0.24 * t),
+                blurRadius: 10 + 16 * t,
                 spreadRadius: 2 * t,
               ),
             ],
@@ -366,11 +367,11 @@ class _FloatingState extends State<Floating> with SingleTickerProviderStateMixin
   }
 }
 
-/// Cross-fade + rise for the pushed page; the covered page eases back.
+/// Cross-fade + rise for pushed pages; the covered page gently eases back.
 Route<T> smoothRoute<T>(Widget page) {
   return PageRouteBuilder<T>(
-    transitionDuration: const Duration(milliseconds: 460),
-    reverseTransitionDuration: const Duration(milliseconds: 340),
+    transitionDuration: const Duration(milliseconds: 440),
+    reverseTransitionDuration: const Duration(milliseconds: 320),
     pageBuilder: (context, animation, secondary) => page,
     transitionsBuilder: (context, animation, secondary, child) {
       final enter = CurvedAnimation(
@@ -398,13 +399,17 @@ Route<T> smoothRoute<T>(Widget page) {
 }
 
 class NavItem {
-  const NavItem({required this.icon, required this.selectedIcon, required this.label});
+  const NavItem({
+    required this.icon,
+    required this.selectedIcon,
+    required this.label,
+  });
   final IconData icon;
   final IconData selectedIcon;
   final String label;
 }
 
-/// Floating pill nav bar with a sliding, overshooting selection indicator.
+/// Floating frosted pill nav bar with sliding, organic indicator.
 class FloatingNavBar extends StatelessWidget {
   const FloatingNavBar({
     super.key,
@@ -422,47 +427,63 @@ class FloatingNavBar extends StatelessWidget {
     return SafeArea(
       top: false,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 6, 14, 10),
-        child: Container(
-          height: 66,
-          decoration: BoxDecoration(
-            color: const Color(0xFF12151D),
-            borderRadius: BorderRadius.circular(26),
-            border: Border.all(color: hairline),
-            boxShadow: const [
-              BoxShadow(color: Color(0x66000000), blurRadius: 24, offset: Offset(0, 8)),
-            ],
-          ),
-          child: LayoutBuilder(builder: (context, box) {
-            final w = box.maxWidth / items.length;
-            return Stack(children: [
-              AnimatedPositioned(
-                duration: const Duration(milliseconds: 420),
-                curve: Curves.easeOutBack,
-                left: w * index + 6,
-                top: 7,
-                width: w - 12,
-                height: 52,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: lime.withValues(alpha: 0.14),
-                    borderRadius: BorderRadius.circular(19),
-                    border: Border.all(color: lime.withValues(alpha: 0.25)),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(30),
+          child: BackdropFilter(
+            filter: ui.ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+            child: Container(
+              height: 64,
+              decoration: BoxDecoration(
+                color: const Color(0xE810141D),
+                borderRadius: BorderRadius.circular(30),
+                border: Border.all(color: hairlineLight),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Color(0x80000000),
+                    blurRadius: 28,
+                    offset: Offset(0, 10),
                   ),
-                ),
+                ],
               ),
-              Row(children: [
-                for (var i = 0; i < items.length; i++)
-                  Expanded(
-                    child: _NavButton(
-                      item: items[i],
-                      selected: i == index,
-                      onTap: () => onChanged(i),
-                    ),
-                  ),
-              ]),
-            ]);
-          }),
+              child: LayoutBuilder(
+                builder: (context, box) {
+                  final w = box.maxWidth / items.length;
+                  return Stack(
+                    children: [
+                      AnimatedPositioned(
+                        duration: const Duration(milliseconds: 380),
+                        curve: Curves.easeOutCubic,
+                        left: w * index + 6,
+                        top: 6,
+                        width: w - 12,
+                        height: 52,
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: lime.withValues(alpha: 0.16),
+                            borderRadius: BorderRadius.circular(24),
+                            border: Border.all(color: lime.withValues(alpha: 0.32)),
+                          ),
+                        ),
+                      ),
+                      Row(
+                        children: [
+                          for (var i = 0; i < items.length; i++)
+                            Expanded(
+                              child: _NavButton(
+                                item: items[i],
+                                selected: i == index,
+                                onTap: () => onChanged(i),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ),
+          ),
         ),
       ),
     );
@@ -470,7 +491,11 @@ class FloatingNavBar extends StatelessWidget {
 }
 
 class _NavButton extends StatelessWidget {
-  const _NavButton({required this.item, required this.selected, required this.onTap});
+  const _NavButton({
+    required this.item,
+    required this.selected,
+    required this.onTap,
+  });
   final NavItem item;
   final bool selected;
   final VoidCallback onTap;
@@ -482,33 +507,39 @@ class _NavButton extends StatelessWidget {
       selected: selected,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: onTap,
+        onTap: () {
+          tapHaptic();
+          onTap();
+        },
         child: Center(
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            AnimatedSwitcher(
-              duration: Motion.base,
-              transitionBuilder: (child, a) => ScaleTransition(
-                scale: CurvedAnimation(parent: a, curve: Curves.easeOutBack),
-                child: FadeTransition(opacity: a, child: child),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              AnimatedSwitcher(
+                duration: Motion.fast,
+                transitionBuilder: (child, a) => ScaleTransition(
+                  scale: CurvedAnimation(parent: a, curve: Curves.easeOutBack),
+                  child: FadeTransition(opacity: a, child: child),
+                ),
+                child: Icon(
+                  selected ? item.selectedIcon : item.icon,
+                  key: ValueKey(selected),
+                  size: 22,
+                  color: selected ? lime : muted,
+                ),
               ),
-              child: Icon(
-                selected ? item.selectedIcon : item.icon,
-                key: ValueKey(selected),
-                size: 25,
-                color: selected ? lime : muted,
+              const SizedBox(height: 3),
+              AnimatedDefaultTextStyle(
+                duration: Motion.fast,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                  color: selected ? lime : muted,
+                ),
+                child: Text(item.label),
               ),
-            ),
-            const SizedBox(height: 2),
-            AnimatedDefaultTextStyle(
-              duration: Motion.base,
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
-                color: selected ? lime : muted,
-              ),
-              child: Text(item.label),
-            ),
-          ]),
+            ],
+          ),
         ),
       ),
     );

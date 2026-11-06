@@ -24,10 +24,11 @@ class DetailsScreen extends StatefulWidget {
 }
 
 class _DetailsScreenState extends State<DetailsScreen> {
-  static const double _expandedHeight = 300;
+  static const double _expandedHeight = 320;
 
   late Future<List<Anime>> episodes = AniApi.episodes(widget.anime);
   late Future<dynamic> details = AniApi.details(widget.anime);
+  String episodeQuery = '';
 
   String findDescription(dynamic v) {
     if (v is Map) {
@@ -74,11 +75,14 @@ class _DetailsScreenState extends State<DetailsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final isToonStream = widget.anime.source.toLowerCase().contains('toonstream');
+    final sourceColor = isToonStream ? emerald : warm;
+
     return Scaffold(
       body: CustomScrollView(
         physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
         slivers: [
-          _header(context),
+          _header(context, sourceColor),
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(18, 6, 18, 0),
@@ -105,7 +109,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
                             )
                           : _ExpandableText(
                               key: const ValueKey('desc'),
-                              text: d.isEmpty ? 'Choose an episode below to continue.' : d,
+                              text: d.isEmpty ? 'Choose an episode below to begin streaming.' : d,
                             ),
                     );
                   },
@@ -127,14 +131,14 @@ class _DetailsScreenState extends State<DetailsScreen> {
                                 tapHaptic();
                                 _play(list, 0);
                               },
-                              icon: const Icon(Icons.play_arrow_rounded),
+                              icon: const Icon(Icons.play_arrow_rounded, size: 24),
                               label: Text(list.length == 1 ? 'Watch now' : 'Start episode 1'),
                               style: FilledButton.styleFrom(
                                 backgroundColor: lime,
                                 foregroundColor: const Color(0xFF11140D),
-                                padding: const EdgeInsets.symmetric(vertical: 15),
+                                padding: const EdgeInsets.symmetric(vertical: 16),
                                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                                textStyle: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15),
+                                textStyle: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15.5),
                               ),
                             ),
                           ),
@@ -143,9 +147,32 @@ class _DetailsScreenState extends State<DetailsScreen> {
                     );
                   },
                 ),
-                const SizedBox(height: 26),
-                const SectionTitle('EPISODES'),
-                const SizedBox(height: 12),
+                const SizedBox(height: 28),
+                FutureBuilder<List<Anime>>(
+                  future: episodes,
+                  builder: (context, snap) {
+                    final count = snap.data?.length ?? 0;
+                    return SectionTitle(
+                      'EPISODES',
+                      icon: Icons.video_collection_rounded,
+                      trailing: count > 0
+                          ? Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3.5),
+                              decoration: BoxDecoration(
+                                color: surfaceHigh,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(color: hairline),
+                              ),
+                              child: Text(
+                                '$count available',
+                                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: mutedLight),
+                              ),
+                            )
+                          : null,
+                    );
+                  },
+                ),
+                const SizedBox(height: 14),
               ]),
             ),
           ),
@@ -155,16 +182,16 @@ class _DetailsScreenState extends State<DetailsScreen> {
               if (snap.connectionState == ConnectionState.waiting) {
                 return const SliverToBoxAdapter(
                   child: Padding(
-                    padding: EdgeInsets.fromLTRB(18, 0, 18, 24),
+                    padding: EdgeInsets.fromLTRB(18, 0, 18, 36),
                     child: Shimmer(
                       child: Column(children: [
-                        ShimmerBox(height: 64, radius: 16),
+                        ShimmerBox(height: 64, radius: 18),
                         SizedBox(height: 10),
-                        ShimmerBox(height: 64, radius: 16),
+                        ShimmerBox(height: 64, radius: 18),
                         SizedBox(height: 10),
-                        ShimmerBox(height: 64, radius: 16),
+                        ShimmerBox(height: 64, radius: 18),
                         SizedBox(height: 10),
-                        ShimmerBox(height: 64, radius: 16),
+                        ShimmerBox(height: 64, radius: 18),
                       ]),
                     ),
                   ),
@@ -188,7 +215,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
                 );
               }
               return SliverPadding(
-                padding: const EdgeInsets.fromLTRB(18, 0, 18, 32),
+                padding: const EdgeInsets.fromLTRB(18, 0, 18, 48),
                 sliver: SliverList.builder(
                   itemCount: list.length,
                   itemBuilder: (context, i) => _EpisodeTile(
@@ -205,7 +232,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
     );
   }
 
-  Widget _header(BuildContext context) {
+  Widget _header(BuildContext context, Color sourceColor) {
     final top = MediaQuery.paddingOf(context).top;
     final tag = widget.heroTag ?? 'poster:${widget.anime.url}';
     return SliverAppBar(
@@ -214,34 +241,52 @@ class _DetailsScreenState extends State<DetailsScreen> {
       backgroundColor: bg,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
+      leading: Padding(
+        padding: const EdgeInsets.all(8.0),
+        child: Container(
+          decoration: BoxDecoration(
+            color: const Color(0x990E1118),
+            shape: BoxShape.circle,
+            border: Border.all(color: hairlineLight),
+          ),
+          child: IconButton(
+            tooltip: 'Back',
+            onPressed: () => Navigator.maybePop(context),
+            icon: const Icon(Icons.arrow_back_rounded, color: Colors.white, size: 20),
+          ),
+        ),
+      ),
       flexibleSpace: LayoutBuilder(builder: (context, c) {
         final t = ((c.maxHeight - (top + kToolbarHeight)) / (_expandedHeight - kToolbarHeight))
             .clamp(0.0, 1.0)
             .toDouble();
         return Stack(fit: StackFit.expand, children: [
-          // Blurred backdrop that zooms slightly as the header collapses.
           Positioned.fill(
             child: Transform.scale(
               scale: 1.08 + 0.06 * t,
               child: ImageFiltered(
-                imageFilter: ui.ImageFilter.blur(sigmaX: 16, sigmaY: 16, tileMode: TileMode.clamp),
+                imageFilter: ui.ImageFilter.blur(sigmaX: 18, sigmaY: 18, tileMode: TileMode.clamp),
                 child: PosterImage(url: widget.anime.image, cacheWidth: 360),
               ),
             ),
           ),
-          const Positioned.fill(
+          Positioned.fill(
             child: DecoratedBox(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
-                  colors: [Color(0xCC0B0D12), Color(0x880B0D12), bg, bg],
-                  stops: [0, .34, .78, 1],
+                  colors: [
+                    const Color(0xCC090B0E),
+                    const Color(0x88090B0E),
+                    bg,
+                    bg,
+                  ],
+                  stops: const [0, .32, .76, 1],
                 ),
               ),
             ),
           ),
-          // Title that fades in once the big header has collapsed.
           Positioned(
             left: 56,
             right: 16,
@@ -252,10 +297,12 @@ class _DetailsScreenState extends State<DetailsScreen> {
                 opacity: ((1 - t) * 1.6 - .6).clamp(0.0, 1.0).toDouble(),
                 child: Align(
                   alignment: Alignment.centerLeft,
-                  child: Text(widget.anime.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
+                  child: Text(
+                    widget.anime.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
+                  ),
                 ),
               ),
             ),
@@ -270,19 +317,20 @@ class _DetailsScreenState extends State<DetailsScreen> {
                 offset: Offset(0, (1 - t) * 24),
                 child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
                   SizedBox(
-                    width: 112,
-                    height: 168,
+                    width: 114,
+                    height: 172,
                     child: Hero(
                       tag: tag,
                       child: Container(
                         decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(16),
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(color: hairlineLight),
                           boxShadow: const [
-                            BoxShadow(color: Color(0x88000000), blurRadius: 22, offset: Offset(0, 10)),
+                            BoxShadow(color: Color(0x99000000), blurRadius: 24, offset: Offset(0, 10)),
                           ],
                         ),
                         child: ClipRRect(
-                          borderRadius: BorderRadius.circular(16),
+                          borderRadius: BorderRadius.circular(18),
                           child: PosterImage(url: widget.anime.image, cacheWidth: 372),
                         ),
                       ),
@@ -292,20 +340,35 @@ class _DetailsScreenState extends State<DetailsScreen> {
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4.5),
                         decoration: BoxDecoration(
-                          color: lime.withValues(alpha: .12),
+                          color: const Color(0xCC0E1118),
                           borderRadius: BorderRadius.circular(20),
-                          border: Border.all(color: lime.withValues(alpha: .3)),
+                          border: Border.all(color: sourceColor.withValues(alpha: .4)),
                         ),
-                        child: Text(widget.anime.source.toUpperCase(),
-                            style: const TextStyle(color: lime, fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 1.2)),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 6,
+                              height: 6,
+                              decoration: BoxDecoration(color: sourceColor, shape: BoxShape.circle),
+                            ),
+                            const SizedBox(width: 5),
+                            Text(
+                              widget.anime.source.toUpperCase(),
+                              style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 1.0),
+                            ),
+                          ],
+                        ),
                       ),
                       const SizedBox(height: 10),
-                      Text(widget.anime.title,
-                          maxLines: 4,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w900, height: 1.1)),
+                      Text(
+                        widget.anime.title,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w900, height: 1.15, letterSpacing: -0.3),
+                      ),
                     ]),
                   ),
                 ]),
@@ -341,7 +404,7 @@ class _ExpandableTextState extends State<_ExpandableText> {
           widget.text,
           maxLines: expanded || !long ? null : 4,
           overflow: expanded || !long ? TextOverflow.visible : TextOverflow.ellipsis,
-          style: const TextStyle(color: Color(0xFFB0B5C1), height: 1.5),
+          style: const TextStyle(color: mutedLight, height: 1.5, fontSize: 13.5),
         ),
         if (long)
           GestureDetector(
@@ -349,8 +412,10 @@ class _ExpandableTextState extends State<_ExpandableText> {
             onTap: () => setState(() => expanded = !expanded),
             child: Padding(
               padding: const EdgeInsets.only(top: 8),
-              child: Text(expanded ? 'Show less' : 'Read more',
-                  style: const TextStyle(color: lime, fontWeight: FontWeight.w800)),
+              child: Text(
+                expanded ? 'Show less' : 'Read more',
+                style: const TextStyle(color: lime, fontWeight: FontWeight.w800, fontSize: 13),
+              ),
             ),
           ),
       ]),
@@ -367,9 +432,9 @@ class _EpisodeTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return FadeSlideIn(
-      delay: index < 10 ? Duration(milliseconds: index * 40) : Duration.zero,
-      duration: const Duration(milliseconds: 420),
-      offset: const Offset(0, 16),
+      delay: index < 10 ? Duration(milliseconds: index * 35) : Duration.zero,
+      duration: const Duration(milliseconds: 380),
+      offset: const Offset(0, 14),
       child: Padding(
         padding: const EdgeInsets.only(bottom: 10),
         child: Pressable(
@@ -379,25 +444,41 @@ class _EpisodeTile extends StatelessWidget {
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
               color: surface,
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(18),
               border: Border.all(color: hairline),
+              boxShadow: const [
+                BoxShadow(color: Color(0x22000000), blurRadius: 8, offset: Offset(0, 3)),
+              ],
             ),
             child: Row(children: [
               Container(
-                width: 42,
-                height: 42,
+                width: 44,
+                height: 44,
                 alignment: Alignment.center,
-                decoration: BoxDecoration(color: lime.withValues(alpha: .13), shape: BoxShape.circle),
-                child: Text('${index + 1}', style: const TextStyle(color: lime, fontWeight: FontWeight.w900)),
+                decoration: BoxDecoration(
+                  color: lime.withValues(alpha: .14),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: lime.withValues(alpha: 0.25)),
+                ),
+                child: Text('${index + 1}', style: const TextStyle(color: lime, fontWeight: FontWeight.w900, fontSize: 14)),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 14),
               Expanded(
-                child: Text(episode.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
+                child: Text(
+                  episode.title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+                ),
               ),
               const SizedBox(width: 8),
               Container(
-                padding: const EdgeInsets.all(7),
-                decoration: BoxDecoration(color: lime.withValues(alpha: .12), shape: BoxShape.circle),
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: surfaceHigh,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: hairline),
+                ),
                 child: const Icon(Icons.play_arrow_rounded, color: lime, size: 20),
               ),
             ]),

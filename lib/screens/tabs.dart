@@ -37,6 +37,7 @@ class _HomeTabState extends State<HomeTab> {
   bool refreshing = false;
   double refreshTurns = 0;
   int _token = 0;
+  String _selectedCategory = 'ALL';
 
   @override
   void initState() {
@@ -117,6 +118,7 @@ class _HomeTabState extends State<HomeTab> {
               child: const Icon(Icons.refresh_rounded),
             ),
           ),
+          const SizedBox(width: 4),
         ],
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(2),
@@ -133,6 +135,10 @@ class _HomeTabState extends State<HomeTab> {
   }
 
   Widget _content() {
+    final filteredItems = _selectedCategory == 'ALL'
+        ? items
+        : items.where((a) => a.source.toUpperCase().contains(_selectedCategory)).toList();
+
     return RefreshIndicator(
       key: const ValueKey('home-data'),
       color: lime,
@@ -143,33 +149,64 @@ class _HomeTabState extends State<HomeTab> {
         slivers: [
           SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 22),
-              child: _HomeHero(sourceMode: widget.sourceMode),
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
+              child: items.isNotEmpty
+                  ? _FeaturedSpotlightHero(
+                      anime: items.first,
+                      onTap: () => widget.onOpen(items.first, 'hero:${items.first.url}'),
+                    )
+                  : _BrandHero(sourceMode: widget.sourceMode),
             ),
           ),
           if (widget.history.isNotEmpty)
-            SliverToBoxAdapter(child: _ContinueRow(history: widget.history, onContinue: widget.onContinue)),
-          const SliverToBoxAdapter(
+            SliverToBoxAdapter(
+              child: _ContinueRow(history: widget.history, onContinue: widget.onContinue),
+            ),
+          SliverToBoxAdapter(
             child: Padding(
-              padding: EdgeInsets.fromLTRB(16, 0, 16, 14),
-              child: SectionTitle('Explore catalogue', icon: Icons.auto_awesome_rounded),
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+              child: _CategoryFilterBar(
+                selected: _selectedCategory,
+                onSelected: (cat) => setState(() => _selectedCategory = cat),
+              ),
+            ),
+          ),
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
+              child: SectionTitle(
+                'Explore catalogue',
+                icon: Icons.auto_awesome_rounded,
+                trailing: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: surfaceHigh,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: hairline),
+                  ),
+                  child: Text(
+                    '${filteredItems.length}',
+                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: mutedLight),
+                  ),
+                ),
+              ),
             ),
           ),
           SliverPadding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 100),
             sliver: SliverGrid(
               delegate: SliverChildBuilderDelegate(
                 (context, i) {
-                  final a = items[i];
+                  final a = filteredItems[i];
                   final tag = 'home:${a.url}';
                   return FadeSlideIn(
                     key: ValueKey(tag),
-                    delay: Motion.stagger(i < 8 ? i : i % 2, step: 55),
-                    duration: const Duration(milliseconds: 520),
+                    delay: Motion.stagger(i < 8 ? i : i % 2, step: 50),
+                    duration: const Duration(milliseconds: 480),
                     child: AnimeCard(anime: a, heroTag: tag, onTap: () => widget.onOpen(a, tag)),
                   );
                 },
-                childCount: items.length,
+                childCount: filteredItems.length,
               ),
               gridDelegate: kPosterGrid,
             ),
@@ -180,87 +217,232 @@ class _HomeTabState extends State<HomeTab> {
   }
 }
 
-class _ContinueRow extends StatelessWidget {
-  const _ContinueRow({required this.history, required this.onContinue});
-  final List<Anime> history;
-  final ValueChanged<Anime> onContinue;
+class _CategoryFilterBar extends StatelessWidget {
+  const _CategoryFilterBar({required this.selected, required this.onSelected});
+  final String selected;
+  final ValueChanged<String> onSelected;
 
   @override
   Widget build(BuildContext context) {
-    final count = math.min(12, history.length);
-    return FadeSlideIn(
-      child: Padding(
-        padding: const EdgeInsets.only(bottom: 22),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 16),
-            child: SectionTitle('Continue watching', icon: Icons.play_circle_rounded),
-          ),
-          const SizedBox(height: 12),
-          SizedBox(
-            height: 196,
-            child: ListView.separated(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              physics: const BouncingScrollPhysics(),
-              scrollDirection: Axis.horizontal,
-              itemCount: count,
-              separatorBuilder: (_, __) => const SizedBox(width: 12),
-              itemBuilder: (context, i) => FadeSlideIn(
-                delay: Motion.stagger(i, step: 60),
-                offset: const Offset(26, 0),
-                child: _ContinueWatchingCard(item: history[i], onTap: () => onContinue(history[i])),
+    const categories = [
+      ('ALL', 'All Titles', Icons.grid_view_rounded),
+      ('TOONSTREAM', 'ToonStream', Icons.tv_rounded),
+      ('HIANIME', 'HiAnime', Icons.movie_filter_rounded),
+    ];
+
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      physics: const BouncingScrollPhysics(),
+      child: Row(
+        children: categories.map((cat) {
+          final isSelected = selected == cat.$1;
+          return Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: Pressable(
+              onTap: () => onSelected(cat.$1),
+              scale: 0.95,
+              child: AnimatedContainer(
+                duration: Motion.fast,
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                decoration: BoxDecoration(
+                  color: isSelected ? lime.withValues(alpha: 0.14) : surface,
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(
+                    color: isSelected ? lime.withValues(alpha: 0.5) : hairline,
+                    width: isSelected ? 1.2 : 1.0,
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      cat.$3,
+                      size: 15,
+                      color: isSelected ? lime : muted,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      cat.$2,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
+                        color: isSelected ? Colors.white : mutedLight,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
-          ),
-        ]),
+          );
+        }).toList(),
       ),
     );
   }
 }
 
-class _ContinueWatchingCard extends StatelessWidget {
-  const _ContinueWatchingCard({required this.item, required this.onTap});
-  final Anime item;
+class _FeaturedSpotlightHero extends StatelessWidget {
+  const _FeaturedSpotlightHero({required this.anime, required this.onTap});
+  final Anime anime;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final title = item.seriesTitle.isNotEmpty ? item.seriesTitle : item.title;
-    final imageWidth = (142 * MediaQuery.devicePixelRatioOf(context)).round().clamp(180, 420).toInt();
-    return SizedBox(
-      width: 142,
-      child: Pressable(
-        onTap: onTap,
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Expanded(
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(15),
-              child: Stack(fit: StackFit.expand, children: [
-                PosterImage(url: item.image, cacheWidth: imageWidth),
-                Positioned(
-                  right: 8,
-                  bottom: 8,
-                  child: Container(
-                    padding: const EdgeInsets.all(7),
-                    decoration: BoxDecoration(color: lime, borderRadius: BorderRadius.circular(20)),
-                    child: const Icon(Icons.play_arrow_rounded, color: Color(0xFF11140D), size: 20),
+    return Pressable(
+      onTap: onTap,
+      scale: 0.98,
+      child: Container(
+        height: 210,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: lime.withValues(alpha: 0.3)),
+          boxShadow: [
+            BoxShadow(
+              color: lime.withValues(alpha: 0.08),
+              blurRadius: 28,
+              spreadRadius: 2,
+            ),
+          ],
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(24),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              PosterImage(url: anime.image, fit: BoxFit.cover),
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topRight,
+                    end: Alignment.bottomLeft,
+                    colors: [
+                      const Color(0x660B0E14),
+                      const Color(0xCC090B0E),
+                      const Color(0xFA090B0E),
+                    ],
+                    stops: const [0.0, 0.45, 0.85],
                   ),
                 ),
-              ]),
-            ),
+              ),
+              Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4.5),
+                          decoration: BoxDecoration(
+                            color: lime.withValues(alpha: 0.16),
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(color: lime.withValues(alpha: 0.4)),
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.star_rounded, size: 14, color: lime),
+                              SizedBox(width: 4),
+                              Text(
+                                'FEATURED SPOTLIGHT',
+                                style: TextStyle(
+                                  color: lime,
+                                  fontSize: 9.5,
+                                  letterSpacing: 1.0,
+                                  fontWeight: FontWeight.w900,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.5),
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: hairline),
+                          ),
+                          child: Text(
+                            anime.source.toUpperCase(),
+                            style: const TextStyle(
+                              color: Colors.white70,
+                              fontSize: 9,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 0.8,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      anime.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: -0.4,
+                        height: 1.15,
+                      ),
+                    ),
+                    if (anime.description.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        anime.description,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: mutedLight,
+                          height: 1.35,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        PulseGlow(
+                          radius: 14,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                            decoration: BoxDecoration(
+                              color: lime,
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            child: const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.play_arrow_rounded, color: Color(0xFF11140D), size: 19),
+                                SizedBox(width: 5),
+                                Text(
+                                  'Watch now',
+                                  style: TextStyle(
+                                    color: Color(0xFF11140D),
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w900,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 8),
-          Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
-          Text(item.title == title ? item.source : item.title,
-              maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 10, color: muted)),
-        ]),
+        ),
       ),
     );
   }
 }
 
-class _HomeHero extends StatelessWidget {
-  const _HomeHero({required this.sourceMode});
+class _BrandHero extends StatelessWidget {
+  const _BrandHero({required this.sourceMode});
   final String sourceMode;
 
   @override
@@ -281,7 +463,7 @@ class _HomeHero extends StatelessWidget {
       child: Aurora(
         borderRadius: 24,
         child: Padding(
-          padding: const EdgeInsets.all(19),
+          padding: const EdgeInsets.all(20),
           child: Stack(children: [
             Positioned(
               right: -12,
@@ -302,7 +484,7 @@ class _HomeHero extends StatelessWidget {
                   const Icon(Icons.auto_awesome_rounded, color: Color(0xFFFF9A43), size: 21),
                 ]),
               ),
-              const SizedBox(height: 22),
+              const SizedBox(height: 20),
               const FadeSlideIn(
                 delay: Duration(milliseconds: 90),
                 child: Text('Your next obsession',
@@ -344,6 +526,136 @@ class _HomeHero extends StatelessWidget {
             ]),
           ]),
         ),
+      ),
+    );
+  }
+}
+
+class _ContinueRow extends StatelessWidget {
+  const _ContinueRow({required this.history, required this.onContinue});
+  final List<Anime> history;
+  final ValueChanged<Anime> onContinue;
+
+  @override
+  Widget build(BuildContext context) {
+    final count = math.min(12, history.length);
+    return FadeSlideIn(
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 22),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 16),
+            child: SectionTitle('Continue watching', icon: Icons.play_circle_rounded),
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            height: 198,
+            child: ListView.separated(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              physics: const BouncingScrollPhysics(),
+              scrollDirection: Axis.horizontal,
+              itemCount: count,
+              separatorBuilder: (_, __) => const SizedBox(width: 12),
+              itemBuilder: (context, i) => FadeSlideIn(
+                delay: Motion.stagger(i, step: 55),
+                offset: const Offset(26, 0),
+                child: _ContinueWatchingCard(item: history[i], onTap: () => onContinue(history[i])),
+              ),
+            ),
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
+class _ContinueWatchingCard extends StatelessWidget {
+  const _ContinueWatchingCard({required this.item, required this.onTap});
+  final Anime item;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final title = item.seriesTitle.isNotEmpty ? item.seriesTitle : item.title;
+    final imageWidth = (142 * MediaQuery.devicePixelRatioOf(context)).round().clamp(180, 420).toInt();
+    return SizedBox(
+      width: 142,
+      child: Pressable(
+        onTap: onTap,
+        scale: 0.96,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(
+            child: Container(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(16),
+                boxShadow: const [
+                  BoxShadow(color: Color(0x55000000), blurRadius: 10, offset: Offset(0, 4)),
+                ],
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(16),
+                child: Stack(fit: StackFit.expand, children: [
+                  PosterImage(url: item.image, cacheWidth: imageWidth),
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    height: 50,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [Colors.transparent, Colors.black.withValues(alpha: 0.85)],
+                        ),
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    height: 3,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: lime.withValues(alpha: 0.3),
+                      ),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: Container(
+                          width: 85,
+                          color: lime,
+                        ),
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    right: 8,
+                    bottom: 8,
+                    child: Container(
+                      padding: const EdgeInsets.all(7),
+                      decoration: BoxDecoration(
+                        color: lime,
+                        borderRadius: BorderRadius.circular(20),
+                        boxShadow: [
+                          BoxShadow(
+                            color: lime.withValues(alpha: 0.4),
+                            blurRadius: 8,
+                          ),
+                        ],
+                      ),
+                      child: const Icon(Icons.play_arrow_rounded, color: Color(0xFF11140D), size: 19),
+                    ),
+                  ),
+                ]),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800)),
+          Text(item.title == title ? item.source : item.title,
+              maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 10.5, color: muted)),
+        ]),
       ),
     );
   }
@@ -391,8 +703,7 @@ class _SearchTabState extends State<SearchTab> {
       return;
     }
     setState(() {});
-    // Live search once the user pauses typing.
-    if (q.length >= 3) _debounce = Timer(const Duration(milliseconds: 600), () => submit());
+    if (q.length >= 3) _debounce = Timer(const Duration(milliseconds: 550), () => submit());
   }
 
   Future<void> submit({bool dismissKeyboard = false}) async {
@@ -407,7 +718,7 @@ class _SearchTabState extends State<SearchTab> {
     });
     try {
       final r = await AniApi.search(q, widget.sourceMode);
-      if (!mounted || token != _token) return; // a newer search replaced this one
+      if (!mounted || token != _token) return;
       setState(() {
         results = r;
         lastQuery = q;
@@ -433,33 +744,39 @@ class _SearchTabState extends State<SearchTab> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Search anime', style: TextStyle(fontWeight: FontWeight.w900))),
+      appBar: AppBar(
+        title: const Text('Search anime', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 20)),
+      ),
       body: Column(children: [
         Padding(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
           child: Row(children: [
             Expanded(
-              child: TextField(
-                controller: controller,
-                textInputAction: TextInputAction.search,
-                onChanged: _onChanged,
-                onSubmitted: (_) => submit(dismissKeyboard: true),
-                decoration: InputDecoration(
-                  hintText: 'Search titles...',
-                  prefixIcon: const Icon(Icons.search_rounded),
-                  suffixIcon: controller.text.isEmpty
-                      ? null
-                      : IconButton(
-                          tooltip: 'Clear',
-                          icon: const Icon(Icons.close_rounded),
-                          onPressed: () {
-                            controller.clear();
-                            _onChanged('');
-                          },
-                        ),
-                  focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(16),
-                    borderSide: BorderSide(color: lime.withValues(alpha: .7), width: 1.4),
+              child: Container(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(20),
+                  boxShadow: const [
+                    BoxShadow(color: Color(0x44000000), blurRadius: 12, offset: Offset(0, 4)),
+                  ],
+                ),
+                child: TextField(
+                  controller: controller,
+                  textInputAction: TextInputAction.search,
+                  onChanged: _onChanged,
+                  onSubmitted: (_) => submit(dismissKeyboard: true),
+                  decoration: InputDecoration(
+                    hintText: 'Search anime, movies, series...',
+                    prefixIcon: const Icon(Icons.search_rounded, color: lime),
+                    suffixIcon: controller.text.isEmpty
+                        ? null
+                        : IconButton(
+                            tooltip: 'Clear',
+                            icon: const Icon(Icons.close_rounded, size: 20),
+                            onPressed: () {
+                              controller.clear();
+                              _onChanged('');
+                            },
+                          ),
                   ),
                 ),
               ),
@@ -467,11 +784,16 @@ class _SearchTabState extends State<SearchTab> {
             const SizedBox(width: 8),
             IconButton.filled(
               onPressed: busy ? null : () => submit(dismissKeyboard: true),
+              style: IconButton.styleFrom(
+                backgroundColor: lime,
+                foregroundColor: const Color(0xFF11140D),
+                padding: const EdgeInsets.all(13),
+              ),
               icon: AnimatedSwitcher(
                 duration: Motion.fast,
                 child: busy
-                    ? const SizedBox(key: ValueKey('busy'), width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                    : const Icon(Icons.arrow_forward_rounded, key: ValueKey('go')),
+                    ? const SizedBox(key: ValueKey('busy'), width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF11140D)))
+                    : const Icon(Icons.arrow_forward_rounded, key: ValueKey('go'), size: 20),
               ),
             ),
           ]),
@@ -485,7 +807,7 @@ class _SearchTabState extends State<SearchTab> {
     if (busy) {
       return const Shimmer(
         key: ValueKey('search-busy'),
-        child: SkeletonGrid(padding: EdgeInsets.fromLTRB(16, 4, 16, 16)),
+        child: SkeletonGrid(padding: EdgeInsets.fromLTRB(16, 4, 16, 100)),
       );
     }
     if (error != null) {
@@ -493,8 +815,8 @@ class _SearchTabState extends State<SearchTab> {
         return EmptyView(
           key: ValueKey('search-none-$lastQuery'),
           icon: Icons.search_off_rounded,
-          title: 'No results',
-          message: 'Nothing matched “$lastQuery”. Try a different title or another source in Settings.',
+          title: 'No results found',
+          message: 'Nothing matched "$lastQuery". Try another title or switch providers in Settings.',
         );
       }
       return ErrorView(key: const ValueKey('search-error'), message: error!, retry: submit);
@@ -503,17 +825,28 @@ class _SearchTabState extends State<SearchTab> {
     if (list == null) return _idle();
     return Column(key: ValueKey('search-results-$lastQuery'), children: [
       Padding(
-        padding: const EdgeInsets.fromLTRB(18, 0, 18, 8),
-        child: Align(
-          alignment: Alignment.centerLeft,
-          child: Text('${list.length} ${list.length == 1 ? 'result' : 'results'} for “$lastQuery”',
-              style: const TextStyle(color: muted, fontSize: 12, fontWeight: FontWeight.w700)),
+        padding: const EdgeInsets.fromLTRB(18, 2, 18, 10),
+        child: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: surfaceHigh,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: hairline),
+              ),
+              child: Text(
+                '${list.length} ${list.length == 1 ? 'title' : 'titles'} found for "$lastQuery"',
+                style: const TextStyle(color: mutedLight, fontSize: 12, fontWeight: FontWeight.w700),
+              ),
+            ),
+          ],
         ),
       ),
       Expanded(
         child: GridView.builder(
           physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 100),
           itemCount: list.length,
           gridDelegate: kPosterGrid,
           itemBuilder: (context, i) {
@@ -521,8 +854,8 @@ class _SearchTabState extends State<SearchTab> {
             final tag = 'search:${a.url}';
             return FadeSlideIn(
               key: ValueKey(tag),
-              delay: Motion.stagger(i < 8 ? i : i % 2, step: 55),
-              duration: const Duration(milliseconds: 520),
+              delay: Motion.stagger(i < 8 ? i : i % 2, step: 45),
+              duration: const Duration(milliseconds: 480),
               child: AnimeCard(anime: a, heroTag: tag, onTap: () => widget.onOpen(a, tag)),
             );
           },
@@ -533,23 +866,28 @@ class _SearchTabState extends State<SearchTab> {
 
   Widget _idle() => SingleChildScrollView(
         key: const ValueKey('search-idle'),
-        padding: const EdgeInsets.fromLTRB(24, 36, 24, 24),
+        padding: const EdgeInsets.fromLTRB(24, 32, 24, 100),
         child: Column(children: [
-          Floating(child: Icon(Icons.travel_explore_rounded, size: 64, color: lime.withValues(alpha: .85))),
-          const SizedBox(height: 16),
-          const Text('Find your next favourite', textAlign: TextAlign.center, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900)),
+          Floating(child: Icon(Icons.travel_explore_rounded, size: 68, color: lime.withValues(alpha: .85))),
+          const SizedBox(height: 18),
+          const Text('Discover something great', textAlign: TextAlign.center, style: TextStyle(fontSize: 21, fontWeight: FontWeight.w900)),
           const SizedBox(height: 8),
-          const Text('Search across the providers enabled in Settings.', textAlign: TextAlign.center, style: TextStyle(color: muted)),
-          const SizedBox(height: 24),
+          const Text('Search across thousands of episodes from ToonStream and HiAnime.', textAlign: TextAlign.center, style: TextStyle(color: muted, height: 1.4)),
+          const SizedBox(height: 28),
+          const Align(
+            alignment: Alignment.centerLeft,
+            child: SectionTitle('Popular searches', icon: Icons.trending_up_rounded),
+          ),
+          const SizedBox(height: 14),
           Wrap(
-            alignment: WrapAlignment.center,
+            alignment: WrapAlignment.start,
             spacing: 10,
             runSpacing: 10,
             children: [
               for (var i = 0; i < suggestions.length; i++)
                 FadeSlideIn(
-                  delay: Motion.stagger(i, step: 60),
-                  beginScale: .9,
+                  delay: Motion.stagger(i, step: 50),
+                  beginScale: .92,
                   child: Pressable(
                     onTap: () => _useSuggestion(suggestions[i]),
                     child: Container(
@@ -560,8 +898,20 @@ class _SearchTabState extends State<SearchTab> {
                         border: Border.all(color: hairline),
                       ),
                       child: Row(mainAxisSize: MainAxisSize.min, children: [
-                        const Icon(Icons.trending_up_rounded, size: 15, color: lime),
-                        const SizedBox(width: 6),
+                        Container(
+                          width: 20,
+                          height: 20,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: lime.withValues(alpha: 0.15),
+                            shape: BoxShape.circle,
+                          ),
+                          child: Text(
+                            '${i + 1}',
+                            style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w900, color: lime),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
                         Text(suggestions[i], style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
                       ]),
                     ),
@@ -583,22 +933,30 @@ class HistoryTab extends StatelessWidget {
     required this.onOpen,
     required this.onRemove,
     required this.onRestore,
+    this.onExplore,
   });
   final List<Anime> items;
   final VoidCallback onClear;
   final ValueChanged<Anime> onOpen;
   final ValueChanged<Anime> onRemove;
   final void Function(Anime item, int index) onRestore;
+  final VoidCallback? onExplore;
 
   Future<void> _confirmClear(BuildContext context) async {
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
+        backgroundColor: surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24), side: const BorderSide(color: hairline)),
         title: const Text('Clear watch history?'),
         content: Text('This removes all ${items.length} saved ${items.length == 1 ? 'episode' : 'episodes'} from this device.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Clear')),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            style: FilledButton.styleFrom(backgroundColor: const Color(0xFFFF5C77)),
+            child: const Text('Clear'),
+          ),
         ],
       ),
     );
@@ -609,36 +967,51 @@ class HistoryTab extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Watch history', style: TextStyle(fontWeight: FontWeight.w900)),
+        title: const Text('Watch history', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 20)),
         actions: [
-          IconButton(
-            tooltip: 'Clear history',
-            onPressed: items.isEmpty ? null : () => _confirmClear(context),
-            icon: const Icon(Icons.delete_sweep_rounded),
-          ),
+          if (items.isNotEmpty)
+            IconButton(
+              tooltip: 'Clear history',
+              onPressed: () => _confirmClear(context),
+              icon: const Icon(Icons.delete_sweep_rounded),
+            ),
+          const SizedBox(width: 4),
         ],
       ),
       body: AnimatedSwitcher(
         duration: const Duration(milliseconds: 300),
         child: items.isEmpty
-            ? const EmptyView(
-                key: ValueKey('history-empty'),
+            ? EmptyView(
+                key: const ValueKey('history-empty'),
                 title: 'Nothing watched yet',
-                message: 'Episodes you open will be saved here on this device.',
+                message: 'Episodes you watch will be saved here so you can easily pick up where you left off.',
                 icon: Icons.history_rounded,
+                action: onExplore != null
+                    ? FilledButton.icon(
+                        onPressed: onExplore,
+                        style: FilledButton.styleFrom(
+                          backgroundColor: lime,
+                          foregroundColor: const Color(0xFF11140D),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                        ),
+                        icon: const Icon(Icons.explore_rounded),
+                        label: const Text('Explore catalogue', style: TextStyle(fontWeight: FontWeight.w800)),
+                      )
+                    : null,
               )
             : ListView.builder(
                 key: const ValueKey('history-list'),
                 physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
                 itemCount: items.length,
                 itemBuilder: (context, i) {
                   final item = items[i];
                   final seriesTitle = item.seriesTitle.isNotEmpty ? item.seriesTitle : item.title;
                   return FadeSlideIn(
                     key: ValueKey('hist-fade-${item.url}'),
-                    delay: Motion.stagger(i, step: 40),
-                    duration: const Duration(milliseconds: 420),
+                    delay: Motion.stagger(i, step: 35),
+                    duration: const Duration(milliseconds: 400),
                     offset: const Offset(0, 14),
                     child: Dismissible(
                       key: ValueKey('hist-${item.url}'),
@@ -648,10 +1021,10 @@ class HistoryTab extends StatelessWidget {
                         padding: const EdgeInsets.only(right: 22),
                         alignment: Alignment.centerRight,
                         decoration: BoxDecoration(
-                          color: const Color(0xFFFF6B6B).withValues(alpha: .16),
-                          borderRadius: BorderRadius.circular(16),
+                          color: const Color(0xFFFF5C77).withValues(alpha: .18),
+                          borderRadius: BorderRadius.circular(18),
                         ),
-                        child: const Icon(Icons.delete_outline_rounded, color: Color(0xFFFF6B6B)),
+                        child: const Icon(Icons.delete_outline_rounded, color: Color(0xFFFF5C77)),
                       ),
                       onDismissed: (_) {
                         final index = items.indexOf(item);
@@ -669,27 +1042,37 @@ class HistoryTab extends StatelessWidget {
                           onTap: () => onOpen(item),
                           scale: .98,
                           child: Container(
-                            padding: const EdgeInsets.all(10),
+                            padding: const EdgeInsets.all(11),
                             decoration: BoxDecoration(
                               color: surface,
-                              borderRadius: BorderRadius.circular(16),
+                              borderRadius: BorderRadius.circular(18),
                               border: Border.all(color: hairline),
+                              boxShadow: const [
+                                BoxShadow(color: Color(0x33000000), blurRadius: 10, offset: Offset(0, 3)),
+                              ],
                             ),
                             child: Row(children: [
                               ClipRRect(
-                                borderRadius: BorderRadius.circular(10),
-                                child: SizedBox(width: 48, height: 68, child: PosterImage(url: item.image, cacheWidth: 160)),
+                                borderRadius: BorderRadius.circular(12),
+                                child: SizedBox(width: 52, height: 72, child: PosterImage(url: item.image, cacheWidth: 160)),
                               ),
-                              const SizedBox(width: 12),
+                              const SizedBox(width: 14),
                               Expanded(
                                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                                  Text(seriesTitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800)),
-                                  const SizedBox(height: 3),
+                                  Text(seriesTitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
+                                  const SizedBox(height: 4),
                                   Text(item.seriesTitle.isNotEmpty ? '${item.title} · ${item.source}' : item.source,
                                       maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: muted, fontSize: 12)),
                                 ]),
                               ),
-                              const Icon(Icons.play_circle_fill_rounded, color: lime, size: 30),
+                              Container(
+                                padding: const EdgeInsets.all(8),
+                                decoration: BoxDecoration(
+                                  color: lime.withValues(alpha: 0.12),
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const Icon(Icons.play_arrow_rounded, color: lime, size: 24),
+                              ),
                             ]),
                           ),
                         ),
@@ -770,7 +1153,7 @@ class _SettingsTabState extends State<SettingsTab> {
   }
 
   Widget _label(String text) =>
-      Text(text, style: const TextStyle(color: muted, fontWeight: FontWeight.w800, letterSpacing: 1.4));
+      Text(text, style: const TextStyle(color: muted, fontWeight: FontWeight.w800, letterSpacing: 1.4, fontSize: 12));
 
   Widget _status() {
     final s = connectionStatus;
@@ -781,11 +1164,11 @@ class _SettingsTabState extends State<SettingsTab> {
       key: ValueKey(s),
       width: double.infinity,
       margin: const EdgeInsets.only(top: 12),
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: color.withValues(alpha: .08),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: color.withValues(alpha: .25)),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: color.withValues(alpha: .28)),
       ),
       child: Row(children: [
         checking
@@ -798,7 +1181,7 @@ class _SettingsTabState extends State<SettingsTab> {
                 child: Icon(ok ? Icons.check_circle_rounded : Icons.error_outline_rounded, color: color, size: 20),
               ),
         const SizedBox(width: 10),
-        Expanded(child: Text(s, style: TextStyle(color: color, height: 1.4))),
+        Expanded(child: Text(s, style: TextStyle(color: color, height: 1.4, fontSize: 13))),
       ]),
     );
   }
@@ -807,23 +1190,23 @@ class _SettingsTabState extends State<SettingsTab> {
   Widget build(BuildContext context) {
     var n = 0;
     Widget step(Widget child) => FadeSlideIn(
-          delay: Motion.stagger(n++, step: 55),
-          duration: const Duration(milliseconds: 480),
+          delay: Motion.stagger(n++, step: 50),
+          duration: const Duration(milliseconds: 440),
           offset: const Offset(0, 16),
           child: child,
         );
     return Scaffold(
-      appBar: AppBar(title: const Text('Settings', style: TextStyle(fontWeight: FontWeight.w900))),
+      appBar: AppBar(title: const Text('Settings', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 20))),
       body: ListView(
         physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
         children: [
           step(_label('CONTENT SOURCES')),
           const SizedBox(height: 10),
           for (final option in const [
-            ('COMBINED', 'Combined', 'Search ToonStream and HiAnime', Icons.layers_rounded),
-            ('TOONSTREAM', 'ToonStream', 'Use ToonStream endpoints', Icons.tv_rounded),
-            ('HIANIME', 'HiAnime', 'Use HiAnime endpoints', Icons.movie_filter_rounded),
+            ('COMBINED', 'Combined', 'Search ToonStream and HiAnime simultaneously', Icons.layers_rounded),
+            ('TOONSTREAM', 'ToonStream', 'Use ToonStream endpoints only', Icons.tv_rounded),
+            ('HIANIME', 'HiAnime', 'Use HiAnime endpoints only', Icons.movie_filter_rounded),
           ])
             step(_SourceTile(
               icon: option.$4,
@@ -837,17 +1220,26 @@ class _SettingsTabState extends State<SettingsTab> {
           const SizedBox(height: 8),
           step(const Text(
             'The service connection is managed privately by AniSteam. Its server address is not shown or editable here.',
-            style: TextStyle(color: muted, height: 1.45),
+            style: TextStyle(color: muted, height: 1.45, fontSize: 13),
           )),
           const SizedBox(height: 12),
           step(SizedBox(
             width: double.infinity,
             child: FilledButton.icon(
               onPressed: checking ? null : checkConnection,
+              style: FilledButton.styleFrom(
+                backgroundColor: surfaceHigh,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                  side: const BorderSide(color: hairline),
+                ),
+              ),
               icon: checking
                   ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                  : const Icon(Icons.wifi_tethering_rounded),
-              label: Text(checking ? 'Checking…' : 'Check connection'),
+                  : const Icon(Icons.wifi_tethering_rounded, color: lime),
+              label: Text(checking ? 'Checking…' : 'Check connection', style: const TextStyle(fontWeight: FontWeight.w800)),
             ),
           )),
           AnimatedSize(
@@ -863,19 +1255,20 @@ class _SettingsTabState extends State<SettingsTab> {
             child: SwitchListTile(
               value: showAllServers,
               onChanged: (value) => _savePlayerSetting('show_all_servers', value, () => showAllServers = value),
-              secondary: const Icon(Icons.dns_rounded),
+              secondary: const Icon(Icons.dns_rounded, color: lime),
               title: const Text('Show all servers', style: TextStyle(fontWeight: FontWeight.w800)),
-              subtitle: const Text('Off: automatically show Moly, Short and Play for ToonStream. On: list all returned servers.'),
+              subtitle: const Text('Off: automatically show Moly, Short and Play for ToonStream. On: list all returned servers.', style: TextStyle(color: muted, fontSize: 12)),
               activeColor: lime,
             ),
           )),
+          const SizedBox(height: 8),
           step(Card(
             child: SwitchListTile(
               value: keepScreenAwake,
               onChanged: (value) => _savePlayerSetting('keep_screen_awake', value, () => keepScreenAwake = value),
-              secondary: const Icon(Icons.screen_lock_portrait_outlined),
+              secondary: const Icon(Icons.screen_lock_portrait_outlined, color: lime),
               title: const Text('Keep screen awake', style: TextStyle(fontWeight: FontWeight.w800)),
-              subtitle: const Text('Prevent the display from sleeping while the player is open.'),
+              subtitle: const Text('Prevent display from sleeping during playback.', style: TextStyle(color: muted, fontSize: 12)),
               activeColor: lime,
             ),
           )),
@@ -886,14 +1279,14 @@ class _SettingsTabState extends State<SettingsTab> {
             child: ListTile(
               leading: AniSteamLogo(size: 38),
               title: Text('AniSteam', style: TextStyle(fontWeight: FontWeight.w900)),
-              subtitle: Text('v2.1.0 · Anime discovery · episode lists · stream selection · local watch history'),
+              subtitle: Text('v2.1.0 · Anime discovery · episode lists · stream selection · local watch history', style: TextStyle(color: muted, fontSize: 12)),
             ),
           )),
           step(const Padding(
             padding: EdgeInsets.all(8),
             child: Text(
               'AniSteam connects to its configured service. Playback availability depends on the provider and returned stream. It does not bypass DRM, login, paywalls, CAPTCHA, or anti-bot restrictions.',
-              style: TextStyle(color: muted, height: 1.45),
+              style: TextStyle(color: muted, height: 1.45, fontSize: 12),
             ),
           )),
           const SizedBox(height: 12),
@@ -930,33 +1323,38 @@ class _SourceTile extends StatelessWidget {
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
             color: selected ? lime.withValues(alpha: .08) : surface,
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(18),
             border: Border.all(color: selected ? lime.withValues(alpha: .7) : hairline, width: selected ? 1.4 : 1),
+            boxShadow: selected
+                ? [
+                    BoxShadow(color: lime.withValues(alpha: 0.1), blurRadius: 16, offset: const Offset(0, 4)),
+                  ]
+                : const [],
           ),
           child: Row(children: [
             AnimatedContainer(
               duration: Motion.base,
-              width: 42,
-              height: 42,
+              width: 44,
+              height: 44,
               decoration: BoxDecoration(
                 color: selected ? lime.withValues(alpha: .18) : surfaceHigh,
-                borderRadius: BorderRadius.circular(13),
+                borderRadius: BorderRadius.circular(14),
               ),
               child: Icon(icon, color: selected ? lime : muted, size: 22),
             ),
-            const SizedBox(width: 12),
+            const SizedBox(width: 14),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(title, style: const TextStyle(fontWeight: FontWeight.w800)),
+                Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5)),
                 const SizedBox(height: 2),
-                Text(subtitle, style: const TextStyle(color: muted, fontSize: 12.5)),
+                Text(subtitle, style: const TextStyle(color: muted, fontSize: 12)),
               ]),
             ),
             AnimatedScale(
               scale: selected ? 1 : 0,
               duration: const Duration(milliseconds: 380),
               curve: Curves.easeOutBack,
-              child: const Icon(Icons.check_circle_rounded, color: lime),
+              child: const Icon(Icons.check_circle_rounded, color: lime, size: 22),
             ),
           ]),
         ),
