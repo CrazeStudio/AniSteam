@@ -1097,7 +1097,6 @@ class SettingsTab extends StatefulWidget {
 
 class _SettingsTabState extends State<SettingsTab> {  bool checking = false;
   String? connectionStatus;
-  bool showAllServers = false;
   bool keepScreenAwake = true;
 
   @override
@@ -1111,7 +1110,6 @@ class _SettingsTabState extends State<SettingsTab> {  bool checking = false;
       final prefs = await SharedPreferences.getInstance();
       if (!mounted) return;
       setState(() {
-        showAllServers = prefs.getBool('show_all_servers') ?? false;
         keepScreenAwake = prefs.getBool('keep_screen_awake') ?? true;
       });
     } catch (_) {}
@@ -1248,17 +1246,6 @@ class _SettingsTabState extends State<SettingsTab> {  bool checking = false;
           const SizedBox(height: 22),
           step(_label('PLAYER PREFERENCES')),
           const SizedBox(height: 10),
-          step(Card(
-            child: SwitchListTile(
-              value: showAllServers,
-              onChanged: (value) => _savePlayerSetting('show_all_servers', value, () => showAllServers = value),
-              secondary: const Icon(Icons.dns_rounded, color: lime),
-              title: const Text('Show all servers', style: TextStyle(fontWeight: FontWeight.w800)),
-              subtitle: const Text("On: show every server returned by the selected provider. Off: use the provider's default server list.", style: TextStyle(color: muted, fontSize: 12)),
-              activeColor: lime,
-            ),
-          )),
-          const SizedBox(height: 8),
           step(Card(
             child: SwitchListTile(
               value: keepScreenAwake,
