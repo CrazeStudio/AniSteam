@@ -80,13 +80,13 @@ class AniApi {
     try {
       payload = jsonDecode(utf8.decode(response.bodyBytes));
     } on FormatException {
-      throw Exception('AniSteam API returned invalid JSON (HTTP \${response.statusCode}).');
+      throw Exception('AniSteam API returned invalid JSON (HTTP ${response.statusCode}).');
     }
     if (response.statusCode < 200 || response.statusCode >= 300) {
       final message = payload is Map
           ? ((payload['error'] is Map ? payload['error']['message'] : payload['message']) ?? 'Request failed').toString()
           : 'Request failed';
-      throw Exception('HTTP \${response.statusCode}: $message');
+      throw Exception('HTTP ${response.statusCode}: $message');
     }
     if (payload is Map && payload['success'] == false) {
       final error = payload['error'];
@@ -203,7 +203,7 @@ class AniApi {
     if (anime.source.toLowerCase().contains('animesalt')) {
       return get('/api/animesalt/details', {'url': anime.url});
     }
-    return get('/api/anime/\${Uri.encodeComponent(_slug(anime))}');
+    return get('/api/anime/${Uri.encodeComponent(_slug(anime))}');
   }
 
   static Future<List<Anime>> episodes(Anime anime) async {
@@ -212,7 +212,7 @@ class AniApi {
       final rows = maps(payload);
       return rows.where((row) => (row['url'] ?? row['link'] ?? '').toString().startsWith('http'))
           .map((row) => Anime(
-                title: (row['title'] ?? 'Episode \${row['number'] ?? ''}').toString(),
+                title: (row['title'] ?? 'Episode ${row['number'] ?? ''}').toString(),
                 url: (row['url'] ?? row['link']).toString(),
                 image: (row['image'] ?? anime.image).toString(),
                 source: 'AnimeSalt',
@@ -223,7 +223,7 @@ class AniApi {
     if (detail is! Map || detail['id'] == null) throw Exception('HiAnime did not return an anime ID.');
     final animeId = detail['id'].toString();
     final slug = (detail['slug'] ?? _slug(anime)).toString();
-    final payload = await get('/api/anime/\${Uri.encodeComponent(animeId)}/episodes');
+    final payload = await get('/api/anime/${Uri.encodeComponent(animeId)}/episodes');
     final rows = maps(payload);
     final host = Uri.tryParse(anime.url)?.host;
     return rows.map((row) {
@@ -297,7 +297,7 @@ class AniApi {
       final normalizedType = type.toLowerCase();
       final direct = isDirectUrl(url) || normalizedType == 'direct' || normalizedType == 'mp4' || normalizedType == 'hls';
       out.add(StreamChoice(
-        title: title.trim().isEmpty ? (direct ? 'Direct stream' : 'Web player \${out.length + 1}') : title.trim(),
+        title: title.trim().isEmpty ? (direct ? 'Direct stream' : 'Web player ${out.length + 1}') : title.trim(),
         url: url, source: fallbackSource, type: direct ? 'direct' : 'embed',
         language: language.trim().isEmpty ? 'Default' : language.trim(),
       ));
@@ -307,7 +307,7 @@ class AniApi {
       if (depth > 10 || node == null) return;
       if (node is List) {
         for (var i = 0; i < node.length; i++) {
-          walk(node[i], label: label == 'Server' ? 'Server \${i + 1}' : label,
+          walk(node[i], label: label == 'Server' ? 'Server ${i + 1}' : label,
               typeHint: typeHint, contextKey: contextKey, depth: depth + 1);
         }
         return;
