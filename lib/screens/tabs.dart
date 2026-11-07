@@ -47,7 +47,7 @@ class _HomeTabState extends State<HomeTab> {
 
   /// Paint the saved catalogue immediately, then refresh in the background.
   Future<void> _bootstrap() async {
-    final cached = await AniApi.cachedCatalogue();
+    final cached = await AniApi.cachedCatalogue(widget.sourceMode);
     if (!mounted) return;
     if (cached.isNotEmpty) {
       setState(() {
@@ -66,7 +66,7 @@ class _HomeTabState extends State<HomeTab> {
       if (items.isEmpty) loading = true;
     });
     try {
-      final fresh = await AniApi.catalogue();
+      final fresh = await AniApi.catalogue(widget.sourceMode);
       if (!mounted || token != _token) return;
       setState(() {
         items = fresh;
