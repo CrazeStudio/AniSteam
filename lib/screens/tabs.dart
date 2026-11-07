@@ -397,8 +397,7 @@ class _FeaturedSpotlightHero extends StatelessWidget {
                           fontSize: 12,
                           color: mutedLight,
                           height: 1.35,
-                        ),
-                      ),
+                        ),                      ),
                     ],
                     const SizedBox(height: 14),
                     Row(
@@ -797,8 +796,7 @@ class _SearchTabState extends State<SearchTab> {
               ),
             ),
           ]),
-        ),
-        Expanded(child: AnimatedSwitcher(duration: const Duration(milliseconds: 300), child: _body())),
+        ),        Expanded(child: AnimatedSwitcher(duration: const Duration(milliseconds: 300), child: _body())),
       ]),
     );
   }
@@ -1097,8 +1095,7 @@ class SettingsTab extends StatefulWidget {
   State<SettingsTab> createState() => _SettingsTabState();
 }
 
-class _SettingsTabState extends State<SettingsTab> {
-  bool checking = false;
+class _SettingsTabState extends State<SettingsTab> {  bool checking = false;
   String? connectionStatus;
   bool showAllServers = false;
   bool keepScreenAwake = true;
@@ -1257,7 +1254,7 @@ class _SettingsTabState extends State<SettingsTab> {
               onChanged: (value) => _savePlayerSetting('show_all_servers', value, () => showAllServers = value),
               secondary: const Icon(Icons.dns_rounded, color: lime),
               title: const Text('Show all servers', style: TextStyle(fontWeight: FontWeight.w800)),
-              subtitle: const Text('On: show every server returned by the selected provider. Off: use the provider's default server list.', style: TextStyle(color: muted, fontSize: 12)),
+              subtitle: const Text("On: show every server returned by the selected provider. Off: use the provider's default server list.", style: TextStyle(color: muted, fontSize: 12)),
               activeColor: lime,
             ),
           )),
