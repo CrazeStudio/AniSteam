@@ -236,18 +236,6 @@ class AniApi {
     }).where((item) => Uri.tryParse(item.url)?.queryParameters['ep']?.isNotEmpty == true).toList();
   }
 
-  static const Set<String> preferredPlayerHosts = {'ravok.buzz', 'abyss.to'};
-
-  static bool isPreferredPlayerUrl(String url) {
-    final rawHost = Uri.tryParse(url)?.host.toLowerCase() ?? '';
-    final host = rawHost.endsWith('.')
-        ? rawHost.substring(0, rawHost.length - 1)
-        : rawHost;
-    return preferredPlayerHosts.any(
-      (allowed) => host == allowed || host.endsWith('.$allowed'),
-    );
-  }
-
   static bool isDirectUrl(String url) {
     final lower = url.toLowerCase();
     final clean = lower.split('?').first.split('#').first;
@@ -259,11 +247,9 @@ class AniApi {
   static Future<List<StreamChoice>> streams(Anime episode) async {
     if (episode.source.toLowerCase().contains('animesalt')) {
       final raw = await get('/api/animesalt/streams', {'url': episode.url});
-      final choices = _parseStreams(raw, 'AnimeSalt')
-          .where((choice) => isPreferredPlayerUrl(choice.url))
-          .toList();
+      final choices = _parseStreams(raw, 'AnimeSalt');
       if (choices.isNotEmpty) return choices;
-      throw Exception('No Ravok or Abyss player was returned for this AnimeSalt episode.');
+      throw Exception('No playable server was returned for this AnimeSalt episode.');
     }
 
     final uri = Uri.tryParse(episode.url);
@@ -283,7 +269,7 @@ class AniApi {
         final sourcePayload = await get('/api/episode/sources', {'serverId': serverId});
         if (sourcePayload is! Map) continue;
         final embed = (sourcePayload['embed'] ?? '').toString();
-        if ((!embed.startsWith('https://') && !embed.startsWith('http://')) || !isPreferredPlayerUrl(embed) || !seen.add(embed)) continue;
+        if ((!embed.startsWith('https://') && !embed.startsWith('http://')) || !seen.add(embed)) continue;
         choices.add(StreamChoice(
           title: serverName,
           url: embed,
@@ -295,7 +281,7 @@ class AniApi {
         // Skip a failed server and continue loading the remaining approved servers.
       }
     }
-    if (choices.isEmpty) throw Exception('HiAnime returned no Ravok or Abyss player for this episode.');
+    if (choices.isEmpty) throw Exception('HiAnime returned no playable server for this episode.');
     return choices;
   }
 
