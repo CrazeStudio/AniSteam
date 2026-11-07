@@ -236,6 +236,156 @@ class AniApi {
     }).where((item) => Uri.tryParse(item.url)?.queryParameters['ep']?.isNotEmpty == true).toList();
   }
 
+  static const Set<String> preferredPlayerHosts = {'ravok.buzz', 'abyss.to'};
+
+  static bool isPreferredPlayerUrl(String url) {
+    final host = Uri.tryParse(url)?.host.toLowerCase().replaceFirst(RegExp(r'\\.
+    final lower = url.toLowerCase();
+    final clean = lower.split('?').first.split('#').first;
+    return clean.endsWith('.mp4') || clean.endsWith('.m3u8') || clean.endsWith('.webm') ||
+        clean.endsWith('.mkv') || lower.contains('.m3u8?') || lower.contains('.mp4?') || lower.contains('/hls/');
+  }
+
+  static Future<List<StreamChoice>> streams(Anime episode) async {
+    if (episode.source.toLowerCase().contains('animesalt')) {
+      final raw = await get('/api/animesalt/streams', {'url': episode.url});
+      final choices = _parseStreams(raw, 'AnimeSalt');
+      if (choices.isNotEmpty) return choices;
+      throw Exception('AnimeSalt did not expose any approved player servers for this episode.');
+    }
+
+    final uri = Uri.tryParse(episode.url);
+    final episodeId = uri?.queryParameters['ep'];
+    if (episodeId == null || !RegExp(r'^\d+$').hasMatch(episodeId)) {
+      throw Exception('This HiAnime episode is missing its episode ID. Reopen the series and select the episode again.');
+    }
+    final payload = await get('/api/episode/$episodeId/servers');
+    final serverRows = maps(payload);
+    final choices = <StreamChoice>[];
+    final seen = <String>{};
+    for (final server in serverRows) {
+      final serverId = (server['serverId'] ?? server['id'] ?? '').toString();
+      final serverName = (server['name'] ?? server['server'] ?? 'Server').toString();
+      if (serverId.isEmpty) continue;
+      try {
+        final sourcePayload = await get('/api/episode/sources', {'serverId': serverId});
+        if (sourcePayload is! Map) continue;
+        final embed = (sourcePayload['embed'] ?? '').toString();
+        if ((!embed.startsWith('https://') && !embed.startsWith('http://')) || !isPreferredPlayerUrl(embed) || !seen.add(embed)) continue;
+        choices.add(StreamChoice(
+          title: serverName,
+          url: embed,
+          source: 'HiAnime',
+          type: (sourcePayload['type'] ?? 'iframe').toString().toLowerCase() == 'direct' ? 'direct' : 'embed',
+          language: (server['type'] ?? server['category'] ?? 'Default').toString(),
+        ));
+      } catch (_) {
+        // Skip a failed server and continue loading the remaining approved servers.
+      }
+    }
+    if (choices.isEmpty) throw Exception('HiAnime returned no Ravok or Abyss player for this episode.');
+    return choices;
+  }
+
+  static List<StreamChoice> _parseStreams(dynamic raw, String fallbackSource) {
+    final out = <StreamChoice>[];
+    final seen = <String>{};
+    const excluded = {'poster', 'poster_image', 'image', 'thumbnail', 'thumbnail_image', 'cover', 'description'};
+    const urlKeys = ['url', 'link', 'src', 'file', 'embed_url', 'embed', 'stream_url', 'streamUrl'];
+    String textValue(dynamic value) => value == null ? '' : (value is String || value is num ? value.toString().trim() : '');
+    bool isWebUrl(String value) => value.startsWith('https://') || value.startsWith('http://');
+
+    void add(String url, String title, String type, String language) {
+      if (!isWebUrl(url) || !seen.add(url)) return;
+      final normalizedType = type.toLowerCase();
+      final direct = isDirectUrl(url) || normalizedType == 'direct' || normalizedType == 'mp4' || normalizedType == 'hls';
+      out.add(StreamChoice(
+        title: title.trim().isEmpty ? (direct ? 'Direct stream' : 'Web player ${out.length + 1}') : title.trim(),
+        url: url, source: fallbackSource, type: direct ? 'direct' : 'embed',
+        language: language.trim().isEmpty ? 'Default' : language.trim(),
+      ));
+    }
+
+    void walk(dynamic node, {String label = 'Server', String typeHint = 'embed', String contextKey = '', int depth = 0}) {
+      if (depth > 10 || node == null) return;
+      if (node is List) {
+        for (var i = 0; i < node.length; i++) {
+          walk(node[i], label: label == 'Server' ? 'Server ${i + 1}' : label,
+              typeHint: typeHint, contextKey: contextKey, depth: depth + 1);
+        }
+        return;
+      }
+      if (node is Map) {
+        final map = Map<String, dynamic>.from(node);
+        String url = '';
+        for (final key in urlKeys) {
+          final candidate = textValue(map[key]);
+          if (isWebUrl(candidate)) { url = candidate; break; }
+        }
+        if (url.isNotEmpty) {
+          final title = [textValue(map['server']), textValue(map['name']), textValue(map['label']),
+            textValue(map['title']), textValue(map['quality'])].firstWhere((x) => x.isNotEmpty, orElse: () => label);
+          final type = textValue(map['format']).isNotEmpty ? textValue(map['format'])
+              : (textValue(map['type']).isNotEmpty ? textValue(map['type']) : typeHint);
+          final language = textValue(map['language']).isNotEmpty ? textValue(map['language'])
+              : (textValue(map['category']).isNotEmpty ? textValue(map['category']) : textValue(map['lang']));
+          add(url, title, type, language);
+          return;
+        }
+        for (final entry in map.entries) {
+          final key = entry.key.toString();
+          final lowerKey = key.toLowerCase();
+          if (excluded.contains(lowerKey)) continue;
+          final looksLikeStreamContainer = lowerKey.contains('stream') || lowerKey.contains('player') ||
+              lowerKey.contains('embed') || lowerKey.contains('server') || lowerKey == 'results' ||
+              lowerKey == 'players' || lowerKey == 'data' || lowerKey == 'result';
+          final nextType = lowerKey.contains('direct') ? 'direct' : typeHint;
+          final child = entry.value;
+          if (child is String && isWebUrl(child.trim())) {
+            if (looksLikeStreamContainer) add(child.trim(), key, nextType, '');
+          } else if (child is List || child is Map) {
+            walk(child, label: key.replaceAll('_', ' '), typeHint: nextType,
+                contextKey: lowerKey, depth: depth + 1);
+          }
+        }
+      }
+    }
+
+    walk(raw);
+    out.sort((a, b) => (b.isDirect ? 1 : 0).compareTo(a.isDirect ? 1 : 0));
+    return out;
+  }
+}
+
+class StreamChoice {
+  const StreamChoice({
+    required this.title,
+    required this.url,
+    this.source = 'AniSteam',
+    this.type = 'embed',
+    this.language = 'Default',
+  });
+  final String title;
+  final String url;
+  final String source;
+  final String type;
+  final String language;
+  bool get isDirect => type == 'direct' || AniApi.isDirectUrl(url);
+
+  bool get isShortLink {
+    final host = Uri.tryParse(url)?.host.toLowerCase() ?? '';
+    return const {
+      'bit.ly', 'tinyurl.com', 'tiny.one', 'cutt.ly', 't.co',
+      'is.gd', 'rb.gy', 'shorturl.at', 'ouo.io', 'ouo.press',
+    }.contains(host);
+  }
+
+  String get playbackKind =>
+      isDirect ? 'Direct video' : (isShortLink ? 'Short-link web player' : 'Embedded web player');
+}), '') ?? '';
+    return preferredPlayerHosts.any((allowed) => host == allowed || host.endsWith('.$allowed'));
+  }
+
   static bool isDirectUrl(String url) {
     final lower = url.toLowerCase();
     final clean = lower.split('?').first.split('#').first;
