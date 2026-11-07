@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
-const defaultApiBase = 'https://anisteam-api-sooty.vercel.app';
+const defaultApiBase = 'https://anisteam-api-theta.vercel.app';
 
 class Anime {
   const Anime({
