@@ -123,10 +123,10 @@ class AniApi {
   static const String _catalogueCacheKey = 'anisteam_catalogue_cache_v2';
   static const List<String> _featuredQueries = ['Naruto', 'One Piece', 'Demon Slayer'];
 
-  static Future<List<Anime>> cachedCatalogue() async {
+  static Future<List<Anime>> cachedCatalogue([String mode = 'COMBINED']) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString(_catalogueCacheKey);
+      final raw = prefs.getString('$_catalogueCacheKey:$mode');
       if (raw == null) return [];
       return (jsonDecode(raw) as List).whereType<Map>()
           .map((item) => Anime.fromJson(Map<String, dynamic>.from(item)))
@@ -137,10 +137,10 @@ class AniApi {
   }
 
   /// The new API has search endpoints rather than a global catalogue endpoint.
-  static Future<List<Anime>> catalogue() async {
-    final cached = await cachedCatalogue();
+  static Future<List<Anime>> catalogue([String mode = 'COMBINED']) async {
+    final cached = await cachedCatalogue(mode);
     try {
-      final batches = await Future.wait(_featuredQueries.map((query) => search(query, 'COMBINED')));
+      final batches = await Future.wait(_featuredQueries.map((query) => search(query, mode)));
       final unique = <String, Anime>{};
       for (final batch in batches) {
         for (final anime in batch) {
@@ -150,7 +150,7 @@ class AniApi {
       final fresh = unique.values.toList();
       if (fresh.isNotEmpty) {
         final prefs = await SharedPreferences.getInstance();
-        await prefs.setString(_catalogueCacheKey, jsonEncode(fresh.take(100).map((a) => a.toJson()).toList()));
+        await prefs.setString('$_catalogueCacheKey:$mode', jsonEncode(fresh.take(100).map((a) => a.toJson()).toList()));
         return fresh;
       }
       if (cached.isNotEmpty) return cached;
