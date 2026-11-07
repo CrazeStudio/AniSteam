@@ -226,7 +226,7 @@ class _CategoryFilterBar extends StatelessWidget {
   Widget build(BuildContext context) {
     const categories = [
       ('ALL', 'All Titles', Icons.grid_view_rounded),
-      ('TOONSTREAM', 'ToonStream', Icons.tv_rounded),
+      ('ANIMESALT', 'AnimeSalt', Icons.tv_rounded),
       ('HIANIME', 'HiAnime', Icons.movie_filter_rounded),
     ];
 
@@ -447,7 +447,7 @@ class _BrandHero extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final sourceLabel = sourceMode == 'COMBINED' ? 'TOONSTREAM  +  HIANIME' : sourceMode.replaceAll('_', ' ');
+    final sourceLabel = sourceMode == 'COMBINED' ? 'HIANIME  +  ANIMESALT' : sourceMode.replaceAll('_', ' ');
     return Container(
       width: double.infinity,
       decoration: BoxDecoration(
@@ -872,7 +872,7 @@ class _SearchTabState extends State<SearchTab> {
           const SizedBox(height: 18),
           const Text('Discover something great', textAlign: TextAlign.center, style: TextStyle(fontSize: 21, fontWeight: FontWeight.w900)),
           const SizedBox(height: 8),
-          const Text('Search across thousands of episodes from ToonStream and HiAnime.', textAlign: TextAlign.center, style: TextStyle(color: muted, height: 1.4)),
+          const Text('Search across HiAnime and AnimeSalt.', textAlign: TextAlign.center, style: TextStyle(color: muted, height: 1.4)),
           const SizedBox(height: 28),
           const Align(
             alignment: Alignment.centerLeft,
@@ -1204,8 +1204,8 @@ class _SettingsTabState extends State<SettingsTab> {
           step(_label('CONTENT SOURCES')),
           const SizedBox(height: 10),
           for (final option in const [
-            ('COMBINED', 'Combined', 'Search ToonStream and HiAnime simultaneously', Icons.layers_rounded),
-            ('TOONSTREAM', 'ToonStream', 'Use ToonStream endpoints only', Icons.tv_rounded),
+            ('COMBINED', 'Combined', 'Search HiAnime and AnimeSalt simultaneously', Icons.layers_rounded),
+            ('ANIMESALT', 'AnimeSalt', 'Use AnimeSalt endpoints only', Icons.tv_rounded),
             ('HIANIME', 'HiAnime', 'Use HiAnime endpoints only', Icons.movie_filter_rounded),
           ])
             step(_SourceTile(
@@ -1257,7 +1257,7 @@ class _SettingsTabState extends State<SettingsTab> {
               onChanged: (value) => _savePlayerSetting('show_all_servers', value, () => showAllServers = value),
               secondary: const Icon(Icons.dns_rounded, color: lime),
               title: const Text('Show all servers', style: TextStyle(fontWeight: FontWeight.w800)),
-              subtitle: const Text('Off: automatically show Moly, Short and Play for ToonStream. On: list all returned servers.', style: TextStyle(color: muted, fontSize: 12)),
+              subtitle: const Text('On: show every server returned by the selected provider. Off: use the provider's default server list.', style: TextStyle(color: muted, fontSize: 12)),
               activeColor: lime,
             ),
           )),
