@@ -104,12 +104,12 @@ class _WatchScreenState extends State<WatchScreen> {
       return choice.title.toLowerCase().contains(query) ||
           choice.source.toLowerCase().contains(query) ||
           host.contains(query) ||
-          (query == 'play' && choice.playbackKind.toLowerCase().contains('player')) ||
-          (query == 'abyss' && (host == 'abyss.to' || host.endsWith('.abyss.to')));
+          (query == 'abyss' && (host == 'abyss.to' || host.endsWith('.abyss.to'))) ||
+          (query == 'ravok' && (host == 'ravok.buzz' || host.endsWith('.ravok.buzz')));
     }).toList();
   }
 
-  bool _isTrustedShortNavigation(Uri target, Uri source) {
+  bool _isTrustedAbyssNavigation(Uri target, Uri source) {
     final targetHost = target.host.toLowerCase().replaceFirst(RegExp(r'^www\.'), '');
     final sourceHost = source.host.toLowerCase().replaceFirst(RegExp(r'^www\.'), '');
     if (targetHost.isEmpty || sourceHost.isEmpty) return false;
@@ -765,7 +765,7 @@ class _WatchScreenState extends State<WatchScreen> {
       initialData: useAbyssIframe
           ? InAppWebViewInitialData(
               data: abyssIframeHtml,
-              baseUrl: WebUri(Uri.tryParse(choice.url)?.origin ?? 'https://abyssplayer.com'),
+              baseUrl: WebUri(Uri.tryParse(choice.url)?.origin ?? 'https://abyss.to'),
             )
           : null,
       initialUrlRequest: useAbyssIframe ? null : URLRequest(url: WebUri(choice.url)),
@@ -817,7 +817,7 @@ class _WatchScreenState extends State<WatchScreen> {
           // Keep the Abyss iframe on its own domain or known video/CDN
           // destinations. No separate ad-blocker toggle is required.
           final sourceUri = Uri.tryParse(choice.url);
-          if (sourceUri == null || !_isTrustedShortNavigation(uri, sourceUri)) {
+          if (sourceUri == null || !_isTrustedAbyssNavigation(uri, sourceUri)) {
             return NavigationActionPolicy.CANCEL;
           }
         }
