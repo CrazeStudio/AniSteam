@@ -99,7 +99,7 @@ class _AppShellState extends State<AppShell> {
       if (!mounted) return;
       setState(() {
         _history = decoded;
-        if (rawMode == 'COMBINED' || rawMode == 'TOONSTREAM' || rawMode == 'HIANIME') {
+        if (rawMode == 'COMBINED' || rawMode == 'ANIMESALT' || rawMode == 'HIANIME') {
           _sourceMode = rawMode!;
         }
         _ready = true;
