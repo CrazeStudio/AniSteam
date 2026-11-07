@@ -37,6 +37,7 @@ class _WatchScreenState extends State<WatchScreen> {
   List<StreamChoice> streams = [];
   final TextEditingController serverFilterController = TextEditingController();
   String serverFilter = '';
+  String serverSort = 'recommended';
   bool keepScreenAwake = true;
   StreamChoice? active;
   VideoPlayerController? controller;
@@ -90,13 +91,30 @@ class _WatchScreenState extends State<WatchScreen> {
       widget.animeTitle.isNotEmpty ? widget.animeTitle : (currentEpisode?.title ?? 'AniSteam');
   List<StreamChoice> get _filteredStreams {
     final query = serverFilter.trim().toLowerCase();
-    if (query.isEmpty) return streams;
-    return streams.where((choice) {
+    final visible = streams.where((choice) {
+      if (query.isEmpty) return true;
       final host = Uri.tryParse(choice.url)?.host.toLowerCase() ?? '';
       return choice.title.toLowerCase().contains(query) ||
           choice.source.toLowerCase().contains(query) ||
           host.contains(query);
     }).toList();
+
+    switch (serverSort) {
+      case 'name':
+        visible.sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
+        break;
+      case 'direct':
+        visible.sort((a, b) => (b.isDirect ? 1 : 0).compareTo(a.isDirect ? 1 : 0));
+        break;
+      case 'embedded':
+        visible.sort((a, b) => (a.isDirect ? 1 : 0).compareTo(b.isDirect ? 1 : 0));
+        break;
+      case 'recommended':
+      default:
+        // Preserve the provider's original server order.
+        break;
+    }
+    return visible;
   }
 
   bool _isTrustedAbyssNavigation(Uri target, Uri source) {
@@ -1147,6 +1165,18 @@ class _WatchScreenState extends State<WatchScreen> {
           const Expanded(
             child: Text('PLAYBACK SERVERS',
                 style: TextStyle(color: muted, fontWeight: FontWeight.w800, letterSpacing: 1.2)),
+          ),
+          PopupMenuButton<String>(
+            tooltip: 'Sort servers',
+            initialValue: serverSort,
+            onSelected: (value) => setState(() => serverSort = value),
+            itemBuilder: (context) => const [
+              PopupMenuItem(value: 'recommended', child: Text('Recommended order')),
+              PopupMenuItem(value: 'name', child: Text('Name (A–Z)')),
+              PopupMenuItem(value: 'direct', child: Text('Direct streams first')),
+              PopupMenuItem(value: 'embedded', child: Text('Embedded players first')),
+            ],
+            icon: const Icon(Icons.sort_rounded),
           ),
           TextButton.icon(
             onPressed: _refreshServers,
