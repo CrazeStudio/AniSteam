@@ -713,13 +713,17 @@ class _WatchScreenState extends State<WatchScreen> {
     // abyss.to serves its player as an embedded page. Keep it inside an
     // iframe wrapper for every provider, not only the retired ToonStream path.
     final useAbyssIframe = host == 'abyss.to' || host.endsWith('.abyss.to');
-    const abyssPlayerUrl = 'https://player.abyssplayer.com/dqvi26UZ6';
+    final escapedSrc = choice.url
+        .replaceAll('&', '&amp;')
+        .replaceAll('"', '&quot;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;');
     final abyssIframeHtml = '<!doctype html><html><head>'
         '<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">'
         '<meta charset="utf-8">'
         '<style>html,body{margin:0;padding:0;width:100%;height:100%;background:#000;overflow:hidden}'
         'iframe{border:0;width:100%;height:100%;display:block;background:#000}</style>'
-        '</head><body><iframe src="$abyssPlayerUrl" title="Abyss embedded player" '
+        '</head><body><iframe width="640" height="360" src="$escapedSrc" '
         'allow="autoplay; fullscreen; picture-in-picture; encrypted-media" '
         'allowfullscreen frameborder="0" scrolling="0"></iframe></body></html>';
 
