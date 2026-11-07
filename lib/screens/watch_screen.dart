@@ -710,9 +710,12 @@ class _WatchScreenState extends State<WatchScreen> {
     }
 
     final host = Uri.tryParse(choice.url)?.host.toLowerCase() ?? '';
-    // abyss.to serves its player as an embedded page. Keep it inside an
-    // iframe wrapper for every provider, not only the retired ToonStream path.
-    final useAbyssIframe = host == 'abyss.to' || host.endsWith('.abyss.to');
+    // Detect AbyssPlayer links by their domain, including subdomains such
+    // as player.abyssplayer.com. Keep the actual server URL in the iframe.
+    final useAbyssIframe = host == 'abyssplayer.com' ||
+        host.endsWith('.abyssplayer.com') ||
+        host == 'abyss.to' ||
+        host.endsWith('.abyss.to');
     final escapedSrc = choice.url
         .replaceAll('&', '&amp;')
         .replaceAll('"', '&quot;')
