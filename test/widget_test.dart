@@ -50,6 +50,15 @@ void main() {
     expect(animeSalt.source, 'AnimeSalt');
   });
 
+  test('accepts only Ravok and Abyss player hosts', () {
+    expect(AniApi.isPreferredPlayerUrl('https://ravok.buzz/embed/123'), isTrue);
+    expect(AniApi.isPreferredPlayerUrl('https://www.ravok.buzz/embed/123'), isTrue);
+    expect(AniApi.isPreferredPlayerUrl('https://abyss.to/e/123'), isTrue);
+    expect(AniApi.isPreferredPlayerUrl('https://player.abyss.to/e/123'), isTrue);
+    expect(AniApi.isPreferredPlayerUrl('https://abyss.to.evil.example/e/123'), isFalse);
+    expect(AniApi.isPreferredPlayerUrl('https://other-player.example/e/123'), isFalse);
+  });
+
   test('ignores an obsolete saved endpoint', () async {
     SharedPreferences.setMockInitialValues({
       'api_base_url': 'https://stale.invalid',
