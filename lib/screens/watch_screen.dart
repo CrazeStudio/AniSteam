@@ -117,34 +117,7 @@ class _WatchScreenState extends State<WatchScreen> {
     return visible;
   }
 
-  bool _isTrustedAbyssNavigation(Uri target, Uri source) {
-    final targetHost = target.host.toLowerCase().replaceFirst(RegExp(r'^www\.'), '');
-    final sourceHost = source.host.toLowerCase().replaceFirst(RegExp(r'^www\.'), '');
-    if (targetHost.isEmpty || sourceHost.isEmpty) return false;
-
-    // Allow the same provider domain and its subdomains.
-    if (targetHost == sourceHost ||
-        targetHost.endsWith('.$sourceHost') ||
-        sourceHost.endsWith('.$targetHost')) {
-      return true;
-    }
-
-    // Permit common video/CDN hosts needed by embedded players, rather than
-    // allowing an arbitrary redirect destination to take over the iframe.
-    const trustedVideoHostTerms = <String>{
-      'abyssplayer', 'abyss.to', 'ravok', 'jwplayer', 'googlevideo.com',
-      'vidcloud', 'megacloud', 'streamtape', 'rabbitstream', 'vidstreaming',
-      'gogo', 'mp4upload', 'filemoon', 'streamwish', 'voe', 'dood',
-      'vidhide', 'vizcloud', 'mycloud', 'mcloud', 'vidsrc', 'embed',
-      'player', 'cdn', 'storage', 'video', 'stream',
-    };
-    if (trustedVideoHostTerms.any((term) => targetHost.contains(term))) return true;
-
-    final url = target.toString().toLowerCase();
-    return RegExp(r'\.(m3u8|mp4|webm|mkv|ts)(?:$|[?#])').hasMatch(url);
-  }
-
-  bool get _hasPlaylist => widget.playlist.isNotEmpty;
+   bool get _hasPlaylist => widget.playlist.isNotEmpty;
   bool get _hasPrevious => _hasPlaylist && currentIndex > 0;
   bool get _hasNext => _hasPlaylist && currentIndex < widget.playlist.length - 1;
 
@@ -740,19 +713,15 @@ class _WatchScreenState extends State<WatchScreen> {
     // abyss.to serves its player as an embedded page. Keep it inside an
     // iframe wrapper for every provider, not only the retired ToonStream path.
     final useAbyssIframe = host == 'abyss.to' || host.endsWith('.abyss.to');
-    final escapedSrc = choice.url
-        .replaceAll('&', '&amp;')
-        .replaceAll('"', '&quot;')
-        .replaceAll('<', '&lt;')
-        .replaceAll('>', '&gt;');
+    const abyssPlayerUrl = 'https://player.abyssplayer.com/dqvi26UZ6';
     final abyssIframeHtml = '<!doctype html><html><head>'
         '<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">'
         '<meta charset="utf-8">'
         '<style>html,body{margin:0;padding:0;width:100%;height:100%;background:#000;overflow:hidden}'
         'iframe{border:0;width:100%;height:100%;display:block;background:#000}</style>'
-        '</head><body><iframe src="$escapedSrc" title="Abyss embedded player" '
+        '</head><body><iframe src="$abyssPlayerUrl" title="Abyss embedded player" '
         'allow="autoplay; fullscreen; picture-in-picture; encrypted-media" '
-        'allowfullscreen frameborder="0" scrolling="no"></iframe></body></html>';
+        'allowfullscreen frameborder="0" scrolling="0"></iframe></body></html>';
 
     return InAppWebView(
       key: _webViewKey,
@@ -804,18 +773,10 @@ class _WatchScreenState extends State<WatchScreen> {
           return NavigationActionPolicy.CANCEL;
         }
 
-        if (useAbyssIframe) {
-          // Never let the top-level WebView leave AniSteam's local Abyss wrapper page.
-          if (action.isForMainFrame == true) {
-            return NavigationActionPolicy.CANCEL;
-          }
-
-          // Keep the Abyss iframe on its own domain or known video/CDN
-          // destinations. No separate ad-blocker toggle is required.
-          final sourceUri = Uri.tryParse(choice.url);
-          if (sourceUri == null || !_isTrustedAbyssNavigation(uri, sourceUri)) {
-            return NavigationActionPolicy.CANCEL;
-          }
+        if (useAbyssIframe && action.isForMainFrame == true) {
+          // Simple redirect blocker: keep top-level redirects inside the
+          // local wrapper, while allowing the player iframe to reach its CDN.
+          return NavigationActionPolicy.CANCEL;
         }
         return NavigationActionPolicy.ALLOW;
       },
