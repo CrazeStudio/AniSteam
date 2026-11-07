@@ -92,29 +92,13 @@ class _WatchScreenState extends State<WatchScreen> {
   bool get _toonStreamOnly =>
       (currentEpisode?.source ?? widget.episode.source).toLowerCase().contains('toonstream');
 
-  bool _isPreferredToonStreamServer(StreamChoice choice) {
-    final title = choice.title.toLowerCase();
-    final host = Uri.tryParse(choice.url)?.host.toLowerCase() ?? '';
-    if (choice.isShortLink ||
-        title.contains('short') ||
-        title.contains('abyss') ||
-        host == 'abyssplayer.com' ||
-        host.endsWith('.abyssplayer.com')) {
-      return true;
-    }
-    if (RegExp(r'(^|[^a-z])moly([^a-z]|$)').hasMatch(title) || host.contains('moly')) {
-      return true;
-    }
-    if (RegExp(r'(^|[^a-z])play([^a-z]|$)').hasMatch(title) || host.startsWith('play.')) {
-      return true;
-    }
-    return false;
-  }
+  bool _isPreferredPlayerServer(StreamChoice choice) =>
+      AniApi.isPreferredPlayerUrl(choice.url);
 
   List<StreamChoice> get _filteredStreams {
     var visible = streams;
-    if (_toonStreamOnly && !showAllServers) {
-      visible = visible.where(_isPreferredToonStreamServer).toList();
+    if (!showAllServers) {
+      visible = visible.where(_isPreferredPlayerServer).toList();
     }
     final query = serverFilter.trim().toLowerCase();
     if (query.isEmpty) return visible;
@@ -256,12 +240,12 @@ class _WatchScreenState extends State<WatchScreen> {
         setState(() => errorMessage = 'No playable servers were found for this episode.');
         return;
       }
-      final preferredPool = _toonStreamOnly && !showAllServers
-          ? result.where(_isPreferredToonStreamServer).toList()
-          : result;
-      if (_toonStreamOnly && !showAllServers && preferredPool.isEmpty) {
+      final preferredPool = showAllServers
+          ? result
+          : result.where(_isPreferredPlayerServer).toList();
+      if (!showAllServers && preferredPool.isEmpty) {
         setState(() => errorMessage =
-            'Auto-filter could not find Moly, Short or Play. Enable “Show all servers” in Settings to inspect the complete list.');
+            'No approved Ravok or Abyss player was found. Refresh the server list or enable “Show all servers” in Settings.');
         return;
       }
       final pool = preferredPool.isEmpty ? result : preferredPool;
@@ -378,9 +362,8 @@ class _WatchScreenState extends State<WatchScreen> {
   Future<void> _tryNextServer() async {
     if (!mounted) return;
     List<StreamChoice> pool = streams;
-    if (_toonStreamOnly && !showAllServers) {
-      final preferred = streams.where(_isPreferredToonStreamServer).toList();
-      if (preferred.isNotEmpty) pool = preferred;
+    if (!showAllServers) {
+      pool = streams.where(_isPreferredPlayerServer).toList();
     }
     StreamChoice? next;
     for (final choice in pool) {
@@ -662,7 +645,7 @@ class _WatchScreenState extends State<WatchScreen> {
                       leading: Icon(item.isDirect ? Icons.play_circle_fill_rounded : Icons.language_rounded,
                           color: item.url == active?.url ? lime : muted, size: 29),
                       title: Text(item.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-                      subtitle: Text('${item.playbackKind} · ${item.language}'),
+                      subtitle: Text('${Uri.tryParse(item.url)?.host ?? 'Unknown host'} · ${item.playbackKind} · ${item.language}'),
                       trailing: item.url == active?.url
                           ? const Icon(Icons.check_circle_rounded, color: lime)
                           : const Icon(Icons.chevron_right_rounded),
@@ -1206,7 +1189,7 @@ class _WatchScreenState extends State<WatchScreen> {
             controller: serverFilterController,
             onChanged: (value) => setState(() => serverFilter = value),
             decoration: InputDecoration(
-              hintText: 'Search servers by name',
+              hintText: 'Search Ravok or Abyss servers',
               prefixIcon: const Icon(Icons.search_rounded),
               suffixIcon: serverFilter.isEmpty
                   ? null
@@ -1223,7 +1206,7 @@ class _WatchScreenState extends State<WatchScreen> {
             ),
           ),
           const SizedBox(height: 8),
-          if (_toonStreamOnly && !showAllServers)
+          if (!showAllServers)
             const Padding(
               padding: EdgeInsets.only(bottom: 10),
               child: Row(children: [
@@ -1242,7 +1225,7 @@ class _WatchScreenState extends State<WatchScreen> {
                 child: Text(
                   serverFilter.isNotEmpty
                       ? 'No matching servers. Clear the search or try another name.'
-                      : 'Auto-filter hid unrecognized servers. Enable “Show all servers” in Settings to view them.',
+                      : 'Only Ravok and Abyss are preferred. Enable “Show all servers” in Settings to inspect other returned hosts.',
                   style: const TextStyle(color: muted, height: 1.4),
                 ),
               );
