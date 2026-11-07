@@ -183,7 +183,7 @@ class AniApi {
     await Future.wait(tasks);
     final unique = <String, Anime>{};
     for (final anime in collected) {
-      final key = anime.title.toLowerCase().trim() + '|' + anime.source.toLowerCase();
+      final key = '${anime.title.toLowerCase().trim()}|${anime.source.toLowerCase()}';
       if (key.isNotEmpty) unique.putIfAbsent(key, () => anime);
     }
     if (unique.isEmpty) {
@@ -212,7 +212,7 @@ class AniApi {
       final rows = maps(payload);
       return rows.where((row) => (row['url'] ?? row['link'] ?? '').toString().startsWith('http'))
           .map((row) => Anime(
-                title: (row['title'] ?? 'Episode ${row['number'] ?? ''}').toString(),
+                title: (row['title'] ?? "Episode ${row['number'] ?? ''}").toString(),
                 url: (row['url'] ?? row['link']).toString(),
                 image: (row['image'] ?? anime.image).toString(),
                 source: 'AnimeSalt',
