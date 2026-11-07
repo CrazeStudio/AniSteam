@@ -35,6 +35,21 @@ void main() {
     expect(find.text('Test API'), findsNothing);
   });
 
+  test('identifies the new API providers from result payloads', () {
+    final hianime = Anime.fromMap({
+      'title': 'Example HiAnime',
+      'url': 'https://hianime.at/watch/example-123',
+      'source': 'HiAnime',
+    });
+    final animeSalt = Anime.fromMap({
+      'title': 'Example AnimeSalt',
+      'url': 'https://animesalt.cx/series/example/',
+      'source': 'AnimeSalt',
+    });
+    expect(hianime.source, 'HiAnime');
+    expect(animeSalt.source, 'AnimeSalt');
+  });
+
   test('ignores an obsolete saved endpoint', () async {
     SharedPreferences.setMockInitialValues({
       'api_base_url': 'https://stale.invalid',
