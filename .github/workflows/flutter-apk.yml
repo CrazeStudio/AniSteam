@@ -95,7 +95,7 @@ jobs:
         run: |
           node <<'NODE'
           const fs = require('node:fs');
-          const source = fs.readFileSync('lib/main.dart', 'utf8');
+          const source = fs.readFileSync('lib/core/api.dart', 'utf8');
           const match = source.match(/const defaultApiBase = '([^']+)'/);
           if (!match) { console.warn('Service health check skipped: configured endpoint was not found.'); process.exit(0); }
           fetch(`${match[1]}/health`, { signal: AbortSignal.timeout(12000) })
