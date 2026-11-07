@@ -239,19 +239,31 @@ class AniApi {
   static const Set<String> preferredPlayerHosts = {'ravok.buzz', 'abyss.to'};
 
   static bool isPreferredPlayerUrl(String url) {
-    final host = Uri.tryParse(url)?.host.toLowerCase().replaceFirst(RegExp(r'\\.
+    final rawHost = Uri.tryParse(url)?.host.toLowerCase() ?? '';
+    final host = rawHost.endsWith('.')
+        ? rawHost.substring(0, rawHost.length - 1)
+        : rawHost;
+    return preferredPlayerHosts.any(
+      (allowed) => host == allowed || host.endsWith('.$allowed'),
+    );
+  }
+
+  static bool isDirectUrl(String url) {
     final lower = url.toLowerCase();
     final clean = lower.split('?').first.split('#').first;
     return clean.endsWith('.mp4') || clean.endsWith('.m3u8') || clean.endsWith('.webm') ||
         clean.endsWith('.mkv') || lower.contains('.m3u8?') || lower.contains('.mp4?') || lower.contains('/hls/');
   }
 
+
   static Future<List<StreamChoice>> streams(Anime episode) async {
     if (episode.source.toLowerCase().contains('animesalt')) {
       final raw = await get('/api/animesalt/streams', {'url': episode.url});
-      final choices = _parseStreams(raw, 'AnimeSalt');
+      final choices = _parseStreams(raw, 'AnimeSalt')
+          .where((choice) => isPreferredPlayerUrl(choice.url))
+          .toList();
       if (choices.isNotEmpty) return choices;
-      throw Exception('AnimeSalt did not expose any approved player servers for this episode.');
+      throw Exception('No Ravok or Abyss player was returned for this AnimeSalt episode.');
     }
 
     final uri = Uri.tryParse(episode.url);
