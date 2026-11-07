@@ -1213,7 +1213,7 @@ class _WatchScreenState extends State<WatchScreen> {
                 Icon(Icons.auto_awesome_rounded, size: 15, color: lime),
                 SizedBox(width: 6),
                 Expanded(
-                  child: Text('Auto filter · Moly, Short and Play', style: TextStyle(color: muted, fontSize: 12)),
+                  child: Text('Auto filter · Ravok and Abyss', style: TextStyle(color: muted, fontSize: 12)),
                 ),
               ]),
             ),
