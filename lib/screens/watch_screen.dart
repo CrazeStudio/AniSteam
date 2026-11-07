@@ -89,9 +89,6 @@ class _WatchScreenState extends State<WatchScreen> {
 
   String get _animeTitle =>
       widget.animeTitle.isNotEmpty ? widget.animeTitle : (currentEpisode?.title ?? 'AniSteam');
-  bool get _toonStreamOnly =>
-      (currentEpisode?.source ?? widget.episode.source).toLowerCase().contains('toonstream');
-
   bool _isPreferredPlayerServer(StreamChoice choice) =>
       AniApi.isPreferredPlayerUrl(choice.url);
 
@@ -108,7 +105,7 @@ class _WatchScreenState extends State<WatchScreen> {
           choice.source.toLowerCase().contains(query) ||
           host.contains(query) ||
           (query == 'play' && choice.playbackKind.toLowerCase().contains('player')) ||
-          (query == 'short' && (choice.isShortLink || choice.title.toLowerCase().contains('abyss')));
+          (query == 'abyss' && (host == 'abyss.to' || host.endsWith('.abyss.to')));
     }).toList();
   }
 
@@ -744,36 +741,34 @@ class _WatchScreenState extends State<WatchScreen> {
     }
 
     final host = Uri.tryParse(choice.url)?.host.toLowerCase() ?? '';
-    final useShortIframe = _toonStreamOnly &&
-        (choice.title.trim().toLowerCase() == 'short' ||
-            choice.isShortLink ||
-            host == 'abyssplayer.com' ||
-            host.endsWith('.abyssplayer.com'));
+    // abyss.to serves its player as an embedded page. Keep it inside an
+    // iframe wrapper for every provider, not only the retired ToonStream path.
+    final useAbyssIframe = host == 'abyss.to' || host.endsWith('.abyss.to');
     final escapedSrc = choice.url
         .replaceAll('&', '&amp;')
         .replaceAll('"', '&quot;')
         .replaceAll('<', '&lt;')
         .replaceAll('>', '&gt;');
-    final shortIframeHtml = '<!doctype html><html><head>'
+    final abyssIframeHtml = '<!doctype html><html><head>'
         '<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">'
         '<meta charset="utf-8">'
         '<style>html,body{margin:0;padding:0;width:100%;height:100%;background:#000;overflow:hidden}'
         'iframe{border:0;width:100%;height:100%;display:block;background:#000}</style>'
-        '</head><body><iframe src="$escapedSrc" title="Short video player" '
+        '</head><body><iframe src="$escapedSrc" title="Abyss embedded player" '
         'allow="autoplay; fullscreen; picture-in-picture; encrypted-media" '
         'allowfullscreen frameborder="0" scrolling="no"></iframe></body></html>';
 
     return InAppWebView(
       key: _webViewKey,
-      // Only the ToonStream short provider uses the supplied iframe HTML.
+      // Abyss player URLs are loaded through the embedded iframe wrapper.
       // Other providers continue loading their own URLs directly.
-      initialData: useShortIframe
+      initialData: useAbyssIframe
           ? InAppWebViewInitialData(
-              data: shortIframeHtml,
+              data: abyssIframeHtml,
               baseUrl: WebUri(Uri.tryParse(choice.url)?.origin ?? 'https://abyssplayer.com'),
             )
           : null,
-      initialUrlRequest: useShortIframe ? null : URLRequest(url: WebUri(choice.url)),
+      initialUrlRequest: useAbyssIframe ? null : URLRequest(url: WebUri(choice.url)),
       initialSettings: InAppWebViewSettings(
         javaScriptEnabled: true,
         domStorageEnabled: true,
@@ -798,7 +793,7 @@ class _WatchScreenState extends State<WatchScreen> {
       },
       onLoadStop: (web, url) {
         if (mounted) setState(() => webLoading = false);
-        if (!useShortIframe && active?.url == choice.url) {
+        if (!useAbyssIframe && active?.url == choice.url) {
           unawaited(_saveLastServer(currentEpisode ?? widget.episode, choice));
         }
       },
@@ -807,19 +802,19 @@ class _WatchScreenState extends State<WatchScreen> {
         if (uri == null) return NavigationActionPolicy.CANCEL;
         final scheme = uri.scheme.toLowerCase();
 
-        // Never allow a Short/Abyss click to launch another Android app,
+        // Never allow an Abyss player click to launch another Android app,
         // browser intent, market page, or custom URL scheme.
         if (scheme != 'https' && scheme != 'http') {
           return NavigationActionPolicy.CANCEL;
         }
 
-        if (useShortIframe) {
-          // Never let the top-level WebView leave AniSteam's local wrapper page.
+        if (useAbyssIframe) {
+          // Never let the top-level WebView leave AniSteam's local Abyss wrapper page.
           if (action.isForMainFrame == true) {
             return NavigationActionPolicy.CANCEL;
           }
 
-          // Keep the provider's iframe on its own domain or known video/CDN
+          // Keep the Abyss iframe on its own domain or known video/CDN
           // destinations. No separate ad-blocker toggle is required.
           final sourceUri = Uri.tryParse(choice.url);
           if (sourceUri == null || !_isTrustedShortNavigation(uri, sourceUri)) {
