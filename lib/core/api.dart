@@ -435,6 +435,7 @@ class AniApi {
     out.sort((a, b) => (b.isDirect ? 1 : 0).compareTo(a.isDirect ? 1 : 0));
     return out;
   }
+}
 
 class StreamChoice {
   const StreamChoice({
