@@ -318,14 +318,32 @@ class AniApi {
     final out = <StreamChoice>[];
     final seen = <String>{};
     const excluded = {'poster', 'poster_image', 'image', 'thumbnail', 'thumbnail_image', 'cover', 'description'};
-    const urlKeys = ['url', 'link', 'src', 'file', 'embed_url', 'embed', 'stream_url', 'streamUrl'];
+    const urlKeys = {
+      'url', 'link', 'src', 'file', 'embed_url', 'embedurl', 'embed', 'stream_url',
+      'streamurl', 'video_url', 'videourl', 'iframe', 'iframe_url', 'iframeurl',
+      'player_url', 'playerurl', 'hls', 'm3u8', 'mp4', 'source', 'content_url',
+    };
+    final urlPattern = RegExp(r'''(?:https?:)?//[^\s"'<>\\]+''', caseSensitive: false);
     String textValue(dynamic value) => value == null ? '' : (value is String || value is num ? value.toString().trim() : '');
-    bool isWebUrl(String value) => value.startsWith('https://') || value.startsWith('http://');
+    String cleanUrl(String value) {
+      var result = value.trim().replaceAll(r'\\/', '/')
+          .replaceAll('&amp;', '&').replaceAll('&#38;', '&')
+          .replaceAll('\\u0026', '&').replaceAll('\\u003d', '=');
+      try { result = Uri.decodeComponent(result); } catch (_) {}
+      if (result.startsWith('//')) result = 'https:$result';
+      if (!result.startsWith('http://') && !result.startsWith('https://')) return '';
+      final uri = Uri.tryParse(result);
+      if (uri == null || uri.host.isEmpty) return '';
+      return uri.toString();
+    }
 
-    void add(String url, String title, String type, String language) {
-      if (!isWebUrl(url) || !seen.add(url)) return;
+    void add(String rawUrl, String title, String type, String language) {
+      final url = cleanUrl(rawUrl);
+      if (url.isEmpty || !seen.add(url)) return;
       final normalizedType = type.toLowerCase();
-      final direct = isDirectUrl(url) || normalizedType == 'direct' || normalizedType == 'mp4' || normalizedType == 'hls';
+      final direct = isDirectUrl(url) || normalizedType == 'direct' ||
+          normalizedType == 'mp4' || normalizedType == 'hls' ||
+          normalizedType == 'video' || normalizedType == 'application/x-mpegurl';
       out.add(StreamChoice(
         title: title.trim().isEmpty ? (direct ? 'Direct stream' : 'Web player ${out.length + 1}') : title.trim(),
         url: url, source: fallbackSource, type: direct ? 'direct' : 'embed',
@@ -333,46 +351,116 @@ class AniApi {
       ));
     }
 
-    void walk(dynamic node, {String label = 'Server', String typeHint = 'embed', String contextKey = '', int depth = 0}) {
-      if (depth > 10 || node == null) return;
+    void addFromText(String value, String title, String type, String language) {
+      final cleaned = cleanUrl(value);
+      if (cleaned.isNotEmpty) {
+        add(cleaned, title, type, language);
+        return;
+      }
+      // Providers sometimes return an iframe snippet or a URL-encoded player value.
+      for (final match in urlPattern.allMatches(value)) {
+        final candidate = match.group(0) ?? '';
+        final trimmed = candidate.replaceAll(RegExp(r'[),;]+
+}
+
+class StreamChoice {
+  const StreamChoice({
+    required this.title,
+    required this.url,
+    this.source = 'AniSteam',
+    this.type = 'embed',
+    this.language = 'Default',
+    this.abyssSource,
+  });
+  final String title;
+  final String url;
+  final String source;
+  final String type;
+  final String language;
+  final AbyssVideoSource? abyssSource;
+  bool get isAbyss => abyssSource != null;
+  String get cacheKey => isAbyss
+      ? '$url|${abyssSource!.label}|${abyssSource!.size}|${abyssSource!.resId}|${abyssSource!.subdomain}'
+      : url;
+  bool get isDirect => isAbyss || type == 'direct' || AniApi.isDirectUrl(url);
+
+  bool get isShortLink {
+    final host = Uri.tryParse(url)?.host.toLowerCase() ?? '';
+    return const {
+      'bit.ly', 'tinyurl.com', 'tiny.one', 'cutt.ly', 't.co',
+      'is.gd', 'rb.gy', 'shorturl.at', 'ouo.io', 'ouo.press',
+    }.contains(host);
+  }
+
+  String get playbackKind => isAbyss
+      ? 'AbyssPlayer · native streaming'
+      : (isDirect ? 'Direct video' : (isShortLink ? 'Short-link web player' : 'Embedded web player'));
+}), '');
+        add(trimmed, title, type, language);
+      }
+    }
+
+    void walk(dynamic node, {String label = 'Server', String typeHint = 'embed',
+        String languageHint = '', int depth = 0}) {
+      if (depth > 12 || node == null) return;
+      if (node is String) {
+        final value = node.trim();
+        if (value.startsWith('{') || value.startsWith('[')) {
+          try {
+            walk(jsonDecode(value), label: label, typeHint: typeHint,
+                languageHint: languageHint, depth: depth + 1);
+            return;
+          } catch (_) {}
+        }
+        addFromText(value, label, typeHint, languageHint);
+        return;
+      }
+      if (node is num) return;
       if (node is List) {
         for (var i = 0; i < node.length; i++) {
           walk(node[i], label: label == 'Server' ? 'Server ${i + 1}' : label,
-              typeHint: typeHint, contextKey: contextKey, depth: depth + 1);
+              typeHint: typeHint, languageHint: languageHint, depth: depth + 1);
         }
         return;
       }
       if (node is Map) {
         final map = Map<String, dynamic>.from(node);
-        String url = '';
-        for (final key in urlKeys) {
-          final candidate = textValue(map[key]);
-          if (isWebUrl(candidate)) { url = candidate; break; }
-        }
-        if (url.isNotEmpty) {
-          final title = [textValue(map['server']), textValue(map['name']), textValue(map['label']),
-            textValue(map['title']), textValue(map['quality'])].firstWhere((x) => x.isNotEmpty, orElse: () => label);
-          final type = textValue(map['format']).isNotEmpty ? textValue(map['format'])
-              : (textValue(map['type']).isNotEmpty ? textValue(map['type']) : typeHint);
-          final language = textValue(map['language']).isNotEmpty ? textValue(map['language'])
-              : (textValue(map['category']).isNotEmpty ? textValue(map['category']) : textValue(map['lang']));
-          add(url, title, type, language);
-          return;
-        }
+        final title = ['server', 'name', 'label', 'title', 'quality']
+            .map((key) => textValue(map[key])).firstWhere((x) => x.isNotEmpty, orElse: () => label);
+        final type = ['format', 'type', 'mime', 'mime_type']
+            .map((key) => textValue(map[key])).firstWhere((x) => x.isNotEmpty, orElse: () => typeHint);
+        final language = ['language', 'category', 'lang']
+            .map((key) => textValue(map[key])).firstWhere((x) => x.isNotEmpty, orElse: () => languageHint);
+
+        var foundPrimary = false;
         for (final entry in map.entries) {
-          final key = entry.key.toString();
-          final lowerKey = key.toLowerCase();
-          if (excluded.contains(lowerKey)) continue;
-          final looksLikeStreamContainer = lowerKey.contains('stream') || lowerKey.contains('player') ||
-              lowerKey.contains('embed') || lowerKey.contains('server') || lowerKey == 'results' ||
-              lowerKey == 'players' || lowerKey == 'data' || lowerKey == 'result';
-          final nextType = lowerKey.contains('direct') ? 'direct' : typeHint;
+          final key = entry.key.toLowerCase();
+          if (excluded.contains(key)) continue;
+          if (urlKeys.contains(key)) {
+            final value = textValue(entry.value);
+            if (value.isNotEmpty) {
+              addFromText(value, title, key.contains('direct') ? 'direct' : type, language);
+              foundPrimary = true;
+            }
+          }
+        }
+        if (foundPrimary) return;
+
+        for (final entry in map.entries) {
+          final key = entry.key.toLowerCase();
+          if (excluded.contains(key) || {'name', 'title', 'label', 'quality', 'language', 'category', 'lang', 'type', 'format', 'mime', 'mime_type'}.contains(key)) continue;
           final child = entry.value;
-          if (child is String && isWebUrl(child.trim())) {
-            if (looksLikeStreamContainer) add(child.trim(), key, nextType, '');
+          final looksLikeStreamContainer = key.contains('stream') || key.contains('player') ||
+              key.contains('embed') || key.contains('server') || key.contains('source') ||
+              key == 'results' || key == 'players' || key == 'data' || key == 'result';
+          if (child is String) {
+            if (looksLikeStreamContainer || child.contains('<iframe') || child.contains('http')) {
+              addFromText(child, key.replaceAll('_', ' '), key.contains('direct') ? 'direct' : type, language);
+            }
           } else if (child is List || child is Map) {
-            walk(child, label: key.replaceAll('_', ' '), typeHint: nextType,
-                contextKey: lowerKey, depth: depth + 1);
+            walk(child, label: key.replaceAll('_', ' '),
+                typeHint: key.contains('direct') ? 'direct' : type,
+                languageHint: language, depth: depth + 1);
           }
         }
       }
