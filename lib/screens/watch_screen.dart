@@ -102,22 +102,35 @@ class _WatchScreenState extends State<WatchScreen> {
           host.contains(query);
     }).toList();
 
+    // A server is one entry. Resolutions returned by the same Abyss URL
+    // remain available in the quality selector, never as duplicate servers.
+    final grouped = <String, StreamChoice>{};
+    for (final choice in visible) {
+      final key = choice.url;
+      final existing = grouped[key];
+      if (existing == null) {
+        grouped[key] = choice;
+      } else if (choice.isAbyss && active?.url == key &&
+          active!.cacheKey == choice.cacheKey) {
+        grouped[key] = active!;
+      }
+    }
+    final servers = grouped.values.toList();
     switch (serverSort) {
       case 'name':
-        visible.sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
+        servers.sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
         break;
       case 'direct':
-        visible.sort((a, b) => (b.isDirect ? 1 : 0).compareTo(a.isDirect ? 1 : 0));
+        servers.sort((a, b) => (b.isDirect ? 1 : 0).compareTo(a.isDirect ? 1 : 0));
         break;
       case 'embedded':
-        visible.sort((a, b) => (a.isDirect ? 1 : 0).compareTo(b.isDirect ? 1 : 0));
+        servers.sort((a, b) => (a.isDirect ? 1 : 0).compareTo(b.isDirect ? 1 : 0));
         break;
       case 'recommended':
       default:
-        // Preserve the provider's original server order.
         break;
     }
-    return visible;
+    return servers;
   }
 
    bool get _hasPlaylist => widget.playlist.isNotEmpty;
@@ -802,8 +815,8 @@ class _WatchScreenState extends State<WatchScreen> {
                     child: ListTile(
                       leading: Icon(item.isDirect ? Icons.play_circle_fill_rounded : Icons.language_rounded,
                           color: item.url == active?.url ? lime : muted, size: 29),
-                      title: Text(item.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-                      subtitle: Text('${Uri.tryParse(item.url)?.host ?? 'Unknown host'} · ${item.playbackKind} · ${item.language}'),
+                      title: Text(item.isAbyss ? item.source : item.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                      subtitle: Text('${Uri.tryParse(item.url)?.host ?? 'Unknown host'} · ${item.playbackKind} · ${item.language}${item.isAbyss ? ' · Multiple qualities' : ''}'),
                       trailing: item.url == active?.url
                           ? const Icon(Icons.check_circle_rounded, color: lime)
                           : const Icon(Icons.chevron_right_rounded),
@@ -1438,7 +1451,7 @@ class _WatchScreenState extends State<WatchScreen> {
               children: visibleServers
                   .map((choice) => ChoiceChip(
                         selected: choice.url == active?.url,
-                        label: Text(choice.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                        label: Text(choice.isAbyss ? choice.source : choice.title, maxLines: 1, overflow: TextOverflow.ellipsis),
                         avatar: Icon(choice.isDirect ? Icons.play_arrow_rounded : Icons.language_rounded, size: 17),
                         onSelected: (_) => _selectStream(choice),
                       ))
