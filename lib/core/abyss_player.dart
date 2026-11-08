@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
+
+import 'package:crypto/crypto.dart' as crypto;
 import 'dart:typed_data';
 
 import 'package:encrypt/encrypt.dart' as encrypt;
@@ -156,67 +158,10 @@ class AbyssPlayerResolver {
       !value.endsWith('.') &&
       !value.contains('..');
 
-  static String _md5Hex(String value) {
-    // Small pure-Dart MD5 implementation is avoided here: package:crypto is
-    // used by the helper below to keep the protocol derivation deterministic.
-    return _md5DigestHex(utf8.encode(value));
-  }
+  static String _md5Hex(String value) => crypto.md5.convert(utf8.encode(value)).toString();
 }
 
-String _md5DigestHex(List<int> input) {
-  // RFC 1321 MD5, implemented locally so the downloader has no backend dependency.
-  final bytes = <int>[...input, 0x80];
-  while (bytes.length % 64 != 56) {
-    bytes.add(0);
-  }
-  final bitLength = input.length * 8;
-  for (var i = 0; i < 8; i++) {
-    bytes.add((bitLength >> (8 * i)) & 0xff);
-  }
-  const shifts = [
-    7,12,17,22,7,12,17,22,7,12,17,22,7,12,17,22,
-    5,9,14,20,5,9,14,20,5,9,14,20,5,9,14,20,
-    4,11,16,23,4,11,16,23,4,11,16,23,4,11,16,23,
-    6,10,15,21,6,10,15,21,6,10,15,21,6,10,15,21
-  ];
-  final constants = List<int>.generate(64, (i) => (0x100000000 * (math.sin(i + 1).abs())).floor());
-  var a0 = 0x67452301, b0 = 0xefcdab89, c0 = 0x98badcfe, d0 = 0x10325476;
-  int rotl(int x, int n) => ((x << n) | (x >> (32 - n))) & 0xffffffff;
-  for (var offset = 0; offset < bytes.length; offset += 64) {
-    final words = List<int>.generate(16, (i) =>
-        bytes[offset + i * 4] |
-        (bytes[offset + i * 4 + 1] << 8) |
-        (bytes[offset + i * 4 + 2] << 16) |
-        (bytes[offset + i * 4 + 3] << 24));
-    var a = a0, b = b0, c = c0, d = d0;
-    for (var i = 0; i < 64; i++) {
-      int f, g;
-      if (i < 16) {
-        f = (b & c) | ((~b) & d); g = i;
-      } else if (i < 32) {
-        f = (d & b) | ((~d) & c); g = (5 * i + 1) % 16;
-      } else if (i < 48) {
-        f = b ^ c ^ d; g = (3 * i + 5) % 16;
-      } else {
-        f = c ^ (b | (~d)); g = (7 * i) % 16;
-      }
-      final sum = (a + f + constants[i] + words[g]) & 0xffffffff;
-      final next = (b + rotl(sum, shifts[i])) & 0xffffffff;
-      a = d; d = c; c = b; b = next;
-    }
-    a0 = (a0 + a) & 0xffffffff;
-    b0 = (b0 + b) & 0xffffffff;
-    c0 = (c0 + c) & 0xffffffff;
-    d0 = (d0 + d) & 0xffffffff;
-  }
-  final out = <int>[];
-  for (final word in [a0, b0, c0, d0]) {
-    for (var i = 0; i < 4; i++) {
-      out.add((word >> (8 * i)) & 0xff);
-    }
-  }
-  return out.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
-}
+String _md5DigestHex(List<int> input) => crypto.md5.convert(input).toString();
 
 class AbyssLocalProxy {
   AbyssLocalProxy._(this._server, this.source);
