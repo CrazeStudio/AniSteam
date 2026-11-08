@@ -9,6 +9,7 @@ import 'package:video_player/video_player.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../core/api.dart';
+import '../core/abyss_player.dart';
 import '../ui/motion.dart';
 import '../ui/tokens.dart';
 import '../ui/widgets.dart';
@@ -41,6 +42,7 @@ class _WatchScreenState extends State<WatchScreen> {
   bool keepScreenAwake = true;
   StreamChoice? active;
   VideoPlayerController? controller;
+  AbyssLocalProxy? _abyssProxy;
   InAppWebViewController? webController;
   bool loadingStreams = true;
   bool loadingPlayer = false;
@@ -164,6 +166,9 @@ class _WatchScreenState extends State<WatchScreen> {
       old.removeListener(_onVideoTick);
       old.dispose();
     }
+    final proxy = _abyssProxy;
+    _abyssProxy = null;
+    if (proxy != null) unawaited(proxy.close());
     SystemChrome.setPreferredOrientations([]);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     super.dispose();
@@ -254,6 +259,9 @@ class _WatchScreenState extends State<WatchScreen> {
       old.removeListener(_onVideoTick);
       await old.dispose();
     }
+    final previousProxy = _abyssProxy;
+    _abyssProxy = null;
+    if (previousProxy != null) await previousProxy.close();
     webController = null;
     if (active?.url != choice.url) _webViewKey = GlobalKey();
     if (!mounted) return;
@@ -274,12 +282,20 @@ class _WatchScreenState extends State<WatchScreen> {
     }
 
     try {
-      final uri = Uri.tryParse(choice.url);
-      if (uri == null || !uri.hasScheme || (uri.scheme != 'https' && uri.scheme != 'http')) {
-        throw Exception('Invalid media URL');
+      late final Uri playbackUri;
+      if (choice.abyssSource != null) {
+        final proxy = await AbyssLocalProxy.start(choice.abyssSource!);
+        _abyssProxy = proxy;
+        playbackUri = proxy.uri;
+      } else {
+        final uri = Uri.tryParse(choice.url);
+        if (uri == null || !uri.hasScheme || (uri.scheme != 'https' && uri.scheme != 'http')) {
+          throw Exception('Invalid media URL');
+        }
+        playbackUri = uri;
       }
       final next = VideoPlayerController.networkUrl(
-        uri,
+        playbackUri,
         videoPlayerOptions: VideoPlayerOptions(mixWithOthers: false),
       );
       controller = next;
@@ -312,6 +328,9 @@ class _WatchScreenState extends State<WatchScreen> {
       _failedServerUrls.add(choice.url);
       final failedController = controller;
       controller = null;
+      final failedProxy = _abyssProxy;
+      _abyssProxy = null;
+      if (failedProxy != null) await failedProxy.close();
       if (failedController != null) {
         try {
           failedController.removeListener(_onVideoTick);
