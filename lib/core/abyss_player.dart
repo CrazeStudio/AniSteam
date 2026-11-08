@@ -294,7 +294,16 @@ class AbyssLocalProxy {
   }
 
   static String _segmentToken(AbyssVideoSource source, int index) {
-    final key = _md5DigestHex(utf8.encode(source.size.toString()));
+    // Abyss derives the segment key from a numeric value, not its UTF-8 text.
+    // Each decimal digit is converted to its numeric byte (e.g. "2048" ->
+    // [2, 0, 4, 8]) before MD5. Hashing ASCII digits produces valid-looking
+    // tokens that the CDN rejects with HTTP 404.
+    final sizeBytes = source.size
+        .toString()
+        .codeUnits
+        .map((digit) => digit - 0x30)
+        .toList(growable: false);
+    final key = _md5DigestHex(sizeBytes);
     final path = '/mp4/${source.md5Id}/${source.resId}/${source.size}/$_abyssFragmentSize/$index';
     final aes = encrypt.Encrypter(encrypt.AES(
       encrypt.Key.fromUtf8(key),
