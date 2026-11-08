@@ -1,0 +1,61 @@
+name: Windows Desktop
+
+on:
+  push:
+    branches:
+      - main
+      - feature/windows-desktop
+    tags:
+      - "v*"
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    name: Build Windows x64
+    runs-on: windows-latest
+    env:
+      CL: /D_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Generate Windows runner
+        run: flutter create --platforms=windows .
+
+      - name: Resolve dependencies
+        run: flutter pub get
+
+      - name: Analyze Dart code
+        run: flutter analyze --no-pub
+
+      - name: Build Windows release
+        run: flutter build windows --release
+
+      - name: Package application
+        shell: pwsh
+        run: |
+          $build = "build/windows/x64/runner/Release"
+          if (!(Test-Path "$build/anisteam.exe")) {
+            throw "AniSteam executable was not produced."
+          }
+          Compress-Archive -Path "$build/*" -DestinationPath "AniSteam-Windows-x64.zip" -Force
+
+      - name: Upload Windows package
+        uses: actions/upload-artifact@v4
+        with:
+          name: AniSteam-Windows-x64
+          path: AniSteam-Windows-x64.zip
+          if-no-files-found: error
+          retention-days: 30
