@@ -247,7 +247,12 @@ class _WatchScreenState extends State<WatchScreen> {
     }
   }
 
-  Future<void> _selectStream(StreamChoice choice, {bool userInitiated = false}) async {
+  Future<void> _selectStream(
+    StreamChoice choice, {
+    bool userInitiated = false,
+    Duration? resumePosition,
+    bool resumePlayback = true,
+  }) async {
     if (userInitiated) {
       _attemptedServerUrls.remove(choice.cacheKey);
       _failedServerUrls.remove(choice.cacheKey);
@@ -305,20 +310,32 @@ class _WatchScreenState extends State<WatchScreen> {
         return;
       }
       final episode = currentEpisode ?? widget.episode;
-      try {
-        final prefs = await SharedPreferences.getInstance();
-        final savedMs = prefs.getInt(_progressKey(episode)) ?? 0;
-        final savedPosition = Duration(milliseconds: savedMs);
-        if (savedMs > 0 && savedPosition < next.value.duration * .92) {
-          await next.seekTo(savedPosition);
-          _lastSavedPosition = savedPosition;
-        } else if (savedMs > 0) {
-          await prefs.remove(_progressKey(episode));
+      if (resumePosition != null) {
+        final target = resumePosition < next.value.duration
+            ? resumePosition
+            : next.value.duration;
+        if (target > Duration.zero) {
+          await next.seekTo(target);
+          _lastSavedPosition = target;
         }
-      } catch (_) {}
+      } else {
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          final savedMs = prefs.getInt(_progressKey(episode)) ?? 0;
+          final savedPosition = Duration(milliseconds: savedMs);
+          if (savedMs > 0 && savedPosition < next.value.duration * .92) {
+            await next.seekTo(savedPosition);
+            _lastSavedPosition = savedPosition;
+          } else if (savedMs > 0) {
+            await prefs.remove(_progressKey(episode));
+          }
+        } catch (_) {}
+      }
       next.addListener(_onVideoTick);
       await next.setPlaybackSpeed(speed);
-      await next.play();
+      if (resumePlayback) {
+        await next.play();
+      }
       await _saveLastServer(episode, choice);
       // Fix: the screen can be closed while the awaits above are in flight.
       if (!mounted || controller != next) return;
@@ -596,6 +613,95 @@ class _WatchScreenState extends State<WatchScreen> {
     try {
       await controller?.setPlaybackSpeed(selected);
     } catch (_) {}
+  }
+
+  List<StreamChoice> get _activeAbyssQualities {
+    final current = active;
+    if (current == null || !current.isAbyss) return const [];
+    return streams
+        .where((item) => item.isAbyss && item.url == current.url)
+        .toList()
+      ..sort((a, b) => a.abyssSource!.size.compareTo(b.abyssSource!.size));
+  }
+
+  Future<void> _showQualityPicker() async {
+    final current = active;
+    final qualities = _activeAbyssQualities;
+    if (current == null || !current.isAbyss || qualities.length < 2) return;
+
+    final selected = await showModalBottomSheet<StreamChoice>(
+      context: context,
+      backgroundColor: const Color(0xFF10131A),
+      builder: (context) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Video quality',
+                  style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900)),
+              const SizedBox(height: 6),
+              const Text('Switch quality without leaving the AniSteam player.',
+                  style: TextStyle(color: muted)),
+              const SizedBox(height: 10),
+              ...qualities.map((choice) {
+                final source = choice.abyssSource!;
+                final selectedNow = choice.cacheKey == current.cacheKey;
+                final sizeMb = source.size / (1024 * 1024);
+                return ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(
+                    selectedNow ? Icons.check_circle_rounded : Icons.high_quality_rounded,
+                    color: selectedNow ? lime : muted,
+                  ),
+                  title: Text(source.displayLabel,
+                      style: const TextStyle(fontWeight: FontWeight.w800)),
+                  subtitle: Text('${sizeMb.toStringAsFixed(0)} MB'),
+                  trailing: selectedNow
+                      ? const Text('Playing',
+                          style: TextStyle(color: lime, fontWeight: FontWeight.w700))
+                      : const Icon(Icons.chevron_right_rounded),
+                  onTap: selectedNow ? null : () => Navigator.pop(context, choice),
+                );
+              }),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    if (selected == null || !mounted || selected.cacheKey == current.cacheKey) return;
+    await _switchAbyssQuality(selected);
+  }
+
+  Future<void> _switchAbyssQuality(StreamChoice choice) async {
+    final current = active;
+    final player = controller;
+    if (current == null || !current.isAbyss || !choice.isAbyss ||
+        current.url != choice.url || player == null || !player.value.isInitialized) {
+      return;
+    }
+
+    final resumeAt = player.value.position;
+    final wasPlaying = player.value.isPlaying;
+    final episode = currentEpisode ?? widget.episode;
+    await _saveProgress(episode, resumeAt);
+    try {
+      await player.pause();
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() {
+      loadingPlayer = true;
+      errorMessage = null;
+      showControls = true;
+    });
+    await _selectStream(
+      choice,
+      userInitiated: true,
+      resumePosition: resumeAt,
+      resumePlayback: wasPlaying,
+    );
   }
 
   Future<void> _showServerPicker() async {
@@ -956,6 +1062,20 @@ class _WatchScreenState extends State<WatchScreen> {
                       Text('${_durationText(position)} / ${_durationText(duration)}',
                           style: const TextStyle(color: Colors.white, fontSize: 11)),
                       const Spacer(),
+                      if (active?.isAbyss == true && _activeAbyssQualities.length > 1)
+                        TextButton.icon(
+                          onPressed: loadingPlayer ? null : _showQualityPicker,
+                          style: TextButton.styleFrom(
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(horizontal: 6),
+                            minimumSize: const Size(0, 36),
+                          ),
+                          icon: const Icon(Icons.hd_rounded, size: 18),
+                          label: Text(
+                            active!.abyssSource!.displayLabel,
+                            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800),
+                          ),
+                        ),
                       Text('$speed×', style: const TextStyle(color: Colors.white, fontSize: 12)),
                       IconButton(onPressed: _showSpeedPicker, icon: const Icon(Icons.speed_rounded, color: Colors.white)),
                       IconButton(                        onPressed: () => setState(() {
