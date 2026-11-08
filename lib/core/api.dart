@@ -263,27 +263,60 @@ class AniApi {
     final serverRows = maps(payload);
     final choices = <StreamChoice>[];
     final seen = <String>{};
+    final sourceErrors = <String>[];
+
     for (final server in serverRows) {
-      final serverId = (server['serverId'] ?? server['id'] ?? '').toString();
+      final serverId = (server['serverId'] ?? server['id'] ?? '').toString().trim();
       final serverName = (server['name'] ?? server['server'] ?? 'Server').toString();
       if (serverId.isEmpty) continue;
-      try {
-        final sourcePayload = await get('/api/episode/sources', {'serverId': serverId});
-        if (sourcePayload is! Map) continue;
-        final embed = (sourcePayload['embed'] ?? '').toString();
-        if ((!embed.startsWith('https://') && !embed.startsWith('http://')) || !seen.add(embed)) continue;
-        choices.add(StreamChoice(
-          title: serverName,
-          url: embed,
-          source: 'HiAnime',
-          type: (sourcePayload['type'] ?? 'iframe').toString().toLowerCase() == 'direct' ? 'direct' : 'embed',
-          language: (server['type'] ?? server['category'] ?? 'Default').toString(),
-        ));
-      } catch (_) {
-        // Skip a failed server and continue loading the remaining approved servers.
+
+      // The AniSteam API already resolves approved public embed URLs in its
+      // server-list response. Use that first; older deployments may omit it,
+      // in which case fall back to the dedicated sources endpoint.
+      var embed = (server['embed'] ?? server['url'] ?? server['link'] ?? '').toString().trim();
+      var sourceType = (server['type'] ?? 'iframe').toString().toLowerCase();
+
+      if (embed.isEmpty) {
+        try {
+          final sourcePayload = await get('/api/episode/sources', {'serverId': serverId});
+          if (sourcePayload is Map) {
+            final sourceData = sourcePayload['data'] ?? sourcePayload['result'] ?? sourcePayload;
+            if (sourceData is Map) {
+              embed = (sourceData['embed'] ?? sourceData['link'] ?? sourceData['url'] ?? '').toString().trim();
+              sourceType = (sourceData['type'] ?? sourceType).toString().toLowerCase();
+            }
+          }
+        } catch (error) {
+          sourceErrors.add('$serverName: $error');
+          continue;
+        }
       }
+
+      final parsedEmbed = Uri.tryParse(embed);
+      if (parsedEmbed == null ||
+          !{'http', 'https'}.contains(parsedEmbed.scheme) ||
+          parsedEmbed.host.isEmpty ||
+          !seen.add(parsedEmbed.toString())) {
+        continue;
+      }
+
+      choices.add(StreamChoice(
+        title: serverName,
+        url: parsedEmbed.toString(),
+        source: 'HiAnime',
+        type: sourceType == 'direct' ? 'direct' : 'embed',
+        language: (server['category'] ?? server['language'] ?? 'Default').toString(),
+      ));
     }
-    if (choices.isEmpty) throw Exception('HiAnime returned no playable server for this episode.');
+
+    if (choices.isEmpty) {
+      if (serverRows.isEmpty) {
+        final total = payload is Map ? (payload['total'] ?? 'unknown').toString() : 'unknown';
+        throw Exception('HiAnime returned no server entries for episode $episodeId (API total: $total). Refresh the episode list and try again.');
+      }
+      final detail = sourceErrors.isEmpty ? '' : ' First source error: ${sourceErrors.first}';
+      throw Exception('HiAnime returned ${serverRows.length} server entries, but none contained a valid playable embed URL.$detail');
+    }
     return _expandAbyssChoices(choices);
   }
 
