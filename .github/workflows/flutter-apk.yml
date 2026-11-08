@@ -68,7 +68,7 @@ jobs:
           path = Path("android/app/src/main/AndroidManifest.xml")
           source = path.read_text()
           source, count = re.subn(
-              r'<application\\b([^>]*)>',
+              r'<application\b([^>]*)>',
               lambda match: '<application' + match.group(1) +
                   (' android:networkSecurityConfig="@xml/network_security_config"'
                    if 'android:networkSecurityConfig=' not in match.group(1) else '') + '>',
