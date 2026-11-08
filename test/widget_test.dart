@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:anisteam/main.dart';
 import 'package:anisteam/core/api.dart';
+import 'package:anisteam/core/abyss_player.dart';
 import 'package:anisteam/ui/widgets.dart' show AniSteamLogo;
 
 void main() {
@@ -33,6 +34,14 @@ void main() {
     expect(find.text('API CONNECTION'), findsNothing);
     expect(find.text('Save URL'), findsNothing);
     expect(find.text('Test API'), findsNothing);
+  });
+
+  test('recognizes AbyssPlayer URLs and extracts their video ID', () {
+    const url = 'https://player.abyssplayer.com/dqvi26UZ6';
+    expect(AbyssPlayerResolver.supports(url), isTrue);
+    expect(AbyssPlayerResolver.videoIdFromUrl(url), 'dqvi26UZ6');
+    expect(AbyssPlayerResolver.videoIdFromUrl('$url/'), 'dqvi26UZ6');
+    expect(AbyssPlayerResolver.supports('https://example.com/dqvi26UZ6'), isFalse);
   });
 
   test('identifies the new API providers from result payloads', () {
