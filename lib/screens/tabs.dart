@@ -1253,7 +1253,7 @@ class _SettingsTabState extends State<SettingsTab> {  bool checking = false;
               secondary: const Icon(Icons.screen_lock_portrait_outlined, color: lime),
               title: const Text('Keep screen awake', style: TextStyle(fontWeight: FontWeight.w800)),
               subtitle: const Text('Prevent display from sleeping during playback.', style: TextStyle(color: muted, fontSize: 12)),
-              activeColor: lime,
+              activeThumbColor: lime,
             ),
           )),
           const SizedBox(height: 22),
