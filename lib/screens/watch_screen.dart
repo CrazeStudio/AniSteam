@@ -682,31 +682,87 @@ class _WatchScreenState extends State<WatchScreen> {
 
   Future<void> _switchAbyssQuality(StreamChoice choice) async {
     final current = active;
-    final player = controller;
+    final oldPlayer = controller;
     if (current == null || !current.isAbyss || !choice.isAbyss ||
-        current.url != choice.url || player == null || !player.value.isInitialized) {
+        current.url != choice.url || oldPlayer == null || !oldPlayer.value.isInitialized ||
+        choice.cacheKey == current.cacheKey || loadingPlayer) {
       return;
     }
 
-    final resumeAt = player.value.position;
-    final wasPlaying = player.value.isPlaying;
-    final episode = currentEpisode ?? widget.episode;
-    await _saveProgress(episode, resumeAt);
+    // Prepare the new quality beside the current player. Do not dispose or
+    // change the selected server until the new stream has initialized.
+    final resumeAt = oldPlayer.value.position;
+    final wasPlaying = oldPlayer.value.isPlaying;
+    final nextSource = choice.abyssSource!;
+    AbyssLocalProxy? nextProxy;
+    VideoPlayerController? nextPlayer;
+    if (mounted) {
+      setState(() {
+        loadingPlayer = true;
+        errorMessage = null;
+        showControls = true;
+      });
+    }
+
     try {
-      await player.pause();
-    } catch (_) {}
-    if (!mounted) return;
-    setState(() {
-      loadingPlayer = true;
-      errorMessage = null;
-      showControls = true;
-    });
-    await _selectStream(
-      choice,
-      userInitiated: true,
-      resumePosition: resumeAt,
-      resumePlayback: wasPlaying,
-    );
+      nextProxy = await AbyssLocalProxy.start(nextSource)
+          .timeout(const Duration(seconds: 40));
+      nextPlayer = VideoPlayerController.networkUrl(
+        nextProxy.uri,
+        videoPlayerOptions: VideoPlayerOptions(mixWithOthers: false),
+      );
+      await nextPlayer.initialize().timeout(const Duration(seconds: 40));
+      if (!mounted || controller != oldPlayer) {
+        await nextPlayer.dispose();
+        await nextProxy.close();
+        return;
+      }
+
+      final target = resumeAt < nextPlayer.value.duration
+          ? resumeAt
+          : nextPlayer.value.duration;
+      if (target > Duration.zero) await nextPlayer.seekTo(target);
+      await nextPlayer.setPlaybackSpeed(speed);
+      nextPlayer.addListener(_onVideoTick);
+
+      final oldProxy = _abyssProxy;
+      controller = nextPlayer;
+      _abyssProxy = nextProxy;
+      setState(() {
+        active = choice;
+        loadingPlayer = false;
+        errorMessage = null;
+        position = target;
+        duration = nextPlayer!.value.duration;
+        showControls = true;
+      });
+
+      if (wasPlaying) await nextPlayer.play();
+      await _saveLastServer(currentEpisode ?? widget.episode, choice);
+      oldPlayer.removeListener(_onVideoTick);
+      await oldPlayer.dispose();
+      if (oldProxy != null) await oldProxy.close();
+      _scheduleHide();
+    } catch (error) {
+      if (nextPlayer != null) {
+        try {
+          nextPlayer.removeListener(_onVideoTick);
+          await nextPlayer.dispose();
+        } catch (_) {}
+      }
+      if (nextProxy != null) {
+        try { await nextProxy.close(); } catch (_) {}
+      }
+      if (!mounted) return;
+      setState(() {
+        loadingPlayer = false;
+        // Keep the previous quality selected and playing on failure.
+        active = current;
+        errorMessage = 'Could not switch to ${nextSource.displayLabel}: '
+            '${error.toString().replaceFirst('Exception: ', '').replaceFirst('HttpException: ', '')}';
+        showControls = true;
+      });
+    }
   }
 
   Future<void> _showServerPicker() async {
