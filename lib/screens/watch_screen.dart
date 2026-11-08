@@ -57,6 +57,7 @@ class _WatchScreenState extends State<WatchScreen> {
   Duration position = Duration.zero;
   Duration duration = Duration.zero;
   String? errorMessage;
+  String? _lastPlaybackError;
   Timer? hideTimer;
   bool _episodeEndedHandled = false;
   final Set<String> _attemptedServerUrls = <String>{};
@@ -179,6 +180,7 @@ class _WatchScreenState extends State<WatchScreen> {
     _attemptedServerUrls.clear();
     _failedServerUrls.clear();
     _lastSavedPosition = Duration.zero;
+    _lastPlaybackError = null;
     widget.onEpisodeChanged?.call(Anime(
       title: episode.title,
       url: episode.url,
@@ -304,7 +306,7 @@ class _WatchScreenState extends State<WatchScreen> {
         videoPlayerOptions: VideoPlayerOptions(mixWithOthers: false),
       );
       controller = next;
-      await next.initialize();
+      await next.initialize().timeout(const Duration(seconds: 40));
       if (!mounted || controller != next) {
         await next.dispose();
         return;
@@ -341,7 +343,8 @@ class _WatchScreenState extends State<WatchScreen> {
       if (!mounted || controller != next) return;
       setState(() => loadingPlayer = false);
       _scheduleHide();
-    } catch (_) {
+    } catch (error) {
+      _lastPlaybackError = error.toString().replaceFirst('Exception: ', '').replaceFirst('HttpException: ', '');
       _failedServerUrls.add(choice.cacheKey);
       final failedController = controller;
       controller = null;
@@ -379,7 +382,9 @@ class _WatchScreenState extends State<WatchScreen> {
       setState(() {
         loadingPlayer = false;
         webLoading = false;
-        errorMessage = 'Every available server failed. Refresh the server list or try again later.';
+        errorMessage = _lastPlaybackError == null
+            ? 'Every available server failed. Refresh the server list or try again later.'
+            : 'Playback failed: ${_lastPlaybackError!.length > 180 ? _lastPlaybackError!.substring(0, 180) : _lastPlaybackError}. Check your connection or try another server.';
       });
       return;
     }
