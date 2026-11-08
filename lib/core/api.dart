@@ -298,7 +298,7 @@ class AniApi {
         final qualities = await AbyssPlayerResolver.resolve(choice.url);
         for (final quality in qualities) {
           expanded.add(StreamChoice(
-            title: '${choice.title} · ${quality.displayLabel}',
+            title: choice.title,
             url: choice.url,
             source: choice.source,
             type: 'abyss',
