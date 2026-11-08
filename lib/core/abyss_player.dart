@@ -164,19 +164,49 @@ class AbyssPlayerResolver {
 String _md5DigestHex(List<int> input) => crypto.md5.convert(input).toString();
 
 class AbyssLocalProxy {
-  AbyssLocalProxy._(this._server, this.source);
+  AbyssLocalProxy._(this._server, this.source, this._firstSegment);
 
   final HttpServer _server;
   final AbyssVideoSource source;
+  final Uint8List _firstSegment;
   bool _closed = false;
 
   Uri get uri => Uri.parse('http://127.0.0.1:${_server.port}/video.mp4');
 
   static Future<AbyssLocalProxy> start(AbyssVideoSource source) async {
+    // Probe and cache the first media fragment before exposing the local URL.
+    // This turns CDN/token failures into a useful error instead of a player
+    // surface that appears to load forever.
+    final firstSegment = await _fetchSegment(source, 0)
+        .timeout(const Duration(seconds: 35));
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0, shared: false);
-    final proxy = AbyssLocalProxy._(server, source);
+    final proxy = AbyssLocalProxy._(server, source, firstSegment);
     server.listen(proxy._handle);
     return proxy;
+  }
+
+  static Future<Uint8List> _fetchSegment(AbyssVideoSource source, int index) async {
+    final expected = math.min(
+      _abyssFragmentSize,
+      source.size - index * _abyssFragmentSize,
+    );
+    if (expected <= 0) throw HttpException('Abyss segment index is outside the video.');
+    final token = _segmentToken(source, index);
+    final uri = Uri.https(source.cdnHost, '/sora/${source.size}/$token');
+    final response = await http.get(uri, headers: const {
+      'User-Agent': _abyssUserAgent,
+      'Referer': 'https://abysscdn.com/',
+      'Accept-Encoding': 'identity',
+    }).timeout(const Duration(seconds: 35));
+    if (response.statusCode != HttpStatus.ok) {
+      throw HttpException('Abyss CDN returned HTTP ${response.statusCode} for segment $index.');
+    }
+    if (response.bodyBytes.length != expected) {
+      throw HttpException(
+        'Abyss CDN returned an incomplete segment (${response.bodyBytes.length}/$expected bytes).',
+      );
+    }
+    return Uint8List.fromList(response.bodyBytes);
   }
 
   Future<void> close() async {
@@ -255,20 +285,11 @@ class AbyssLocalProxy {
     final first = start ~/ _abyssFragmentSize;
     final last = end ~/ _abyssFragmentSize;
     for (var index = first; index <= last; index++) {
-      final expected = math.min(_abyssFragmentSize, source.size - index * _abyssFragmentSize);
-      final token = _segmentToken(source, index);
-      final uri = Uri.https(source.cdnHost, '/sora/${source.size}/$token');
-      final response = await http.get(uri, headers: const {
-        'User-Agent': _abyssUserAgent,
-        'Referer': 'https://abysscdn.com/',
-      }).timeout(const Duration(seconds: 90));
-      if (response.statusCode != HttpStatus.ok || response.bodyBytes.length != expected) {
-        throw HttpException('Abyss CDN segment $index failed (HTTP ${response.statusCode}).');
-      }
+      final bytes = index == 0 ? _firstSegment : await _fetchSegment(source, index);
       final segmentStart = index * _abyssFragmentSize;
       final from = math.max(0, start - segmentStart);
-      final to = math.min(expected, end - segmentStart + 1);
-      if (to > from) yield response.bodyBytes.sublist(from, to);
+      final to = math.min(bytes.length, end - segmentStart + 1);
+      if (to > from) yield bytes.sublist(from, to);
     }
   }
 
