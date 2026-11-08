@@ -357,45 +357,10 @@ class AniApi {
         add(cleaned, title, type, language);
         return;
       }
-      // Providers sometimes return an iframe snippet or a URL-encoded player value.
+      // Providers may return iframe HTML or a URL embedded in a JSON string.
       for (final match in urlPattern.allMatches(value)) {
         final candidate = match.group(0) ?? '';
-        final trimmed = candidate.replaceAll(RegExp(r'[),;]+
-}
-
-class StreamChoice {
-  const StreamChoice({
-    required this.title,
-    required this.url,
-    this.source = 'AniSteam',
-    this.type = 'embed',
-    this.language = 'Default',
-    this.abyssSource,
-  });
-  final String title;
-  final String url;
-  final String source;
-  final String type;
-  final String language;
-  final AbyssVideoSource? abyssSource;
-  bool get isAbyss => abyssSource != null;
-  String get cacheKey => isAbyss
-      ? '$url|${abyssSource!.label}|${abyssSource!.size}|${abyssSource!.resId}|${abyssSource!.subdomain}'
-      : url;
-  bool get isDirect => isAbyss || type == 'direct' || AniApi.isDirectUrl(url);
-
-  bool get isShortLink {
-    final host = Uri.tryParse(url)?.host.toLowerCase() ?? '';
-    return const {
-      'bit.ly', 'tinyurl.com', 'tiny.one', 'cutt.ly', 't.co',
-      'is.gd', 'rb.gy', 'shorturl.at', 'ouo.io', 'ouo.press',
-    }.contains(host);
-  }
-
-  String get playbackKind => isAbyss
-      ? 'AbyssPlayer · native streaming'
-      : (isDirect ? 'Direct video' : (isShortLink ? 'Short-link web player' : 'Embedded web player'));
-}), '');
+        final trimmed = candidate.replaceFirst(RegExp(r'[),;]+$'), '');
         add(trimmed, title, type, language);
       }
     }
@@ -470,7 +435,6 @@ class StreamChoice {
     out.sort((a, b) => (b.isDirect ? 1 : 0).compareTo(a.isDirect ? 1 : 0));
     return out;
   }
-}
 
 class StreamChoice {
   const StreamChoice({
