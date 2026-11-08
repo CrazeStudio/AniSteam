@@ -110,9 +110,14 @@ class _WatchScreenState extends State<WatchScreen> {
       final existing = grouped[key];
       if (existing == null) {
         grouped[key] = choice;
-      } else if (choice.isAbyss && active?.url == key &&
-          active!.cacheKey == choice.cacheKey) {
-        grouped[key] = active!;
+      } else if (choice.isAbyss) {
+        final selected = active?.url == key ? active : null;
+        if (selected != null) {
+          grouped[key] = selected;
+        } else if (!existing.isAbyss ||
+            choice.abyssSource!.size > existing.abyssSource!.size) {
+          grouped[key] = choice;
+        }
       }
     }
     final servers = grouped.values.toList();
@@ -815,7 +820,7 @@ class _WatchScreenState extends State<WatchScreen> {
                     child: ListTile(
                       leading: Icon(item.isDirect ? Icons.play_circle_fill_rounded : Icons.language_rounded,
                           color: item.url == active?.url ? lime : muted, size: 29),
-                      title: Text(item.isAbyss ? item.source : item.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                      title: Text(item.title, maxLines: 1, overflow: TextOverflow.ellipsis),
                       subtitle: Text('${Uri.tryParse(item.url)?.host ?? 'Unknown host'} · ${item.playbackKind} · ${item.language}${item.isAbyss ? ' · Multiple qualities' : ''}'),
                       trailing: item.url == active?.url
                           ? const Icon(Icons.check_circle_rounded, color: lime)
@@ -1451,7 +1456,7 @@ class _WatchScreenState extends State<WatchScreen> {
               children: visibleServers
                   .map((choice) => ChoiceChip(
                         selected: choice.url == active?.url,
-                        label: Text(choice.isAbyss ? choice.source : choice.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                        label: Text(choice.title, maxLines: 1, overflow: TextOverflow.ellipsis),
                         avatar: Icon(choice.isDirect ? Icons.play_arrow_rounded : Icons.language_rounded, size: 17),
                         onSelected: (_) => _selectStream(choice),
                       ))
