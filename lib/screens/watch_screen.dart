@@ -814,7 +814,7 @@ class _WatchScreenState extends State<WatchScreen> {
     if (selected != null && mounted && selected != currentIndex) await _playEpisode(selected);
   }
 
-  Widget _playerSurface() {
+  Widget _playerSurface({required bool isFullscreen}) {
     final choice = active;
     if (choice == null) {
       return const ColoredBox(color: Colors.black, child: Center(child: LogoLoader(size: 44)));
@@ -828,7 +828,7 @@ class _WatchScreenState extends State<WatchScreen> {
         color: Colors.black,
         child: Center(
           child: FittedBox(
-            fit: BoxFit.contain,
+            fit: isFullscreen ? BoxFit.cover : BoxFit.contain,
             child: SizedBox(
               width: c.value.size.width,
               height: c.value.size.height,
@@ -1115,7 +1115,7 @@ class _WatchScreenState extends State<WatchScreen> {
   }
 
   Widget _playerArea({required bool isFullscreen}) {
-    final player = _playerSurface();
+    final player = _playerSurface(isFullscreen: isFullscreen);
     final direct = active?.isDirect == true;
     final stack = Stack(
       fit: StackFit.expand,
@@ -1272,6 +1272,42 @@ class _WatchScreenState extends State<WatchScreen> {
           duration: Motion.base,
           child: Text(subtitle, key: ValueKey(subtitle), style: const TextStyle(color: muted)),
         ),
+        if (_activeAbyssQualities.length > 1) ...[
+          const SizedBox(height: 12),
+          Row(children: [
+            const Text('QUALITY', style: TextStyle(
+              color: muted, fontSize: 11, fontWeight: FontWeight.w900, letterSpacing: 1.1,
+            )),
+            const SizedBox(width: 10),
+            Expanded(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: _activeAbyssQualities.map((choice) {
+                    final selected = choice.cacheKey == active?.cacheKey;
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: ChoiceChip(
+                        label: Text(choice.abyssSource!.displayLabel),
+                        selected: selected,
+                        onSelected: selected || loadingPlayer
+                            ? null
+                            : (_) => _switchAbyssQuality(choice),
+                        selectedColor: lime.withValues(alpha: .22),
+                        side: BorderSide(color: selected ? lime : const Color(0xFF353A46)),
+                        labelStyle: TextStyle(
+                          color: selected ? lime : Colors.white,
+                          fontWeight: FontWeight.w800,
+                        ),
+                        showCheckmark: false,
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
+            ),
+          ]),
+        ],
         const SizedBox(height: 14),
         Row(children: [
           const Expanded(
