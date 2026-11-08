@@ -49,6 +49,38 @@ jobs:
             sed -i '/<manifest\b/a\    <uses-permission android:name="android.permission.INTERNET" />' "$manifest"
           fi
           grep -q 'android.permission.INTERNET' "$manifest"
+      - name: Allow loopback-only HTTP for native Abyss streaming
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p android/app/src/main/res/xml
+          cat > android/app/src/main/res/xml/network_security_config.xml <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <network-security-config>
+              <domain-config cleartextTrafficPermitted="true">
+                  <domain includeSubdomains="false">127.0.0.1</domain>
+              </domain-config>
+          </network-security-config>
+          XML
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          path = Path("android/app/src/main/AndroidManifest.xml")
+          source = path.read_text()
+          source, count = re.subn(
+              r'<application\\b([^>]*)>',
+              lambda match: '<application' + match.group(1) +
+                  (' android:networkSecurityConfig="@xml/network_security_config"'
+                   if 'android:networkSecurityConfig=' not in match.group(1) else '') + '>',
+              source,
+              count=1,
+          )
+          if count != 1:
+              raise SystemExit("Android application element not found")
+          path.write_text(source)
+          assert 'android:networkSecurityConfig="@xml/network_security_config"' in source
+          PY
+          test -s android/app/src/main/res/xml/network_security_config.xml
       - name: Set Android launcher label and icon
         shell: bash
         run: |
