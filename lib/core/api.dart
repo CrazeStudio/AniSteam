@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'abyss_player.dart';
+
 const defaultApiBase = 'https://anisteam-api-theta.vercel.app';
 
 class Anime {
@@ -248,7 +250,7 @@ class AniApi {
     if (episode.source.toLowerCase().contains('animesalt')) {
       final raw = await get('/api/animesalt/streams', {'url': episode.url});
       final choices = _parseStreams(raw, 'AnimeSalt');
-      if (choices.isNotEmpty) return choices;
+      if (choices.isNotEmpty) return _expandAbyssChoices(choices);
       throw Exception('No playable server was returned for this AnimeSalt episode.');
     }
 
@@ -282,7 +284,34 @@ class AniApi {
       }
     }
     if (choices.isEmpty) throw Exception('HiAnime returned no playable server for this episode.');
-    return choices;
+    return _expandAbyssChoices(choices);
+  }
+
+  static Future<List<StreamChoice>> _expandAbyssChoices(List<StreamChoice> choices) async {
+    final expanded = <StreamChoice>[];
+    for (final choice in choices) {
+      if (!AbyssPlayerResolver.supports(choice.url)) {
+        expanded.add(choice);
+        continue;
+      }
+      try {
+        final qualities = await AbyssPlayerResolver.resolve(choice.url);
+        for (final quality in qualities) {
+          expanded.add(StreamChoice(
+            title: '${choice.title} · ${quality.displayLabel}',
+            url: choice.url,
+            source: choice.source,
+            type: 'abyss',
+            language: choice.language,
+            abyssSource: quality,
+          ));
+        }
+      } catch (_) {
+        // Keep the original embedded option as a fallback if direct resolution fails.
+        expanded.add(choice);
+      }
+    }
+    return expanded;
   }
 
   static List<StreamChoice> _parseStreams(dynamic raw, String fallbackSource) {
@@ -362,13 +391,16 @@ class StreamChoice {
     this.source = 'AniSteam',
     this.type = 'embed',
     this.language = 'Default',
+    this.abyssSource,
   });
   final String title;
   final String url;
   final String source;
   final String type;
   final String language;
-  bool get isDirect => type == 'direct' || AniApi.isDirectUrl(url);
+  final AbyssVideoSource? abyssSource;
+  bool get isAbyss => abyssSource != null;
+  bool get isDirect => isAbyss || type == 'direct' || AniApi.isDirectUrl(url);
 
   bool get isShortLink {
     final host = Uri.tryParse(url)?.host.toLowerCase() ?? '';
@@ -378,6 +410,7 @@ class StreamChoice {
     }.contains(host);
   }
 
-  String get playbackKind =>
-      isDirect ? 'Direct video' : (isShortLink ? 'Short-link web player' : 'Embedded web player');
+  String get playbackKind => isAbyss
+      ? 'AbyssPlayer · native streaming'
+      : (isDirect ? 'Direct video' : (isShortLink ? 'Short-link web player' : 'Embedded web player'));
 }
