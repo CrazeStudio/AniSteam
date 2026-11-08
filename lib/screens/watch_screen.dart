@@ -1205,14 +1205,50 @@ class _WatchScreenState extends State<WatchScreen> {
         Positioned.fill(
           child: IgnorePointer(
             child: AnimatedSwitcher(
-              duration: Motion.base,
-              child: (loadingPlayer || webLoading)
+              duration: const Duration(milliseconds: 220),
+              child: loadingPlayer
                   ? const ColoredBox(
                       key: ValueKey('player-loading'),
                       color: Color(0x66000000),
                       child: Center(child: LogoLoader(size: 44)),
                     )
-                  : const SizedBox.shrink(key: ValueKey('player-ready')),
+                  : webLoading
+                      ? const ColoredBox(
+                          key: ValueKey('web-loading'),
+                          color: Color(0x66000000),
+                          child: Center(child: LogoLoader(size: 44)),
+                        )
+                      : (direct && controller?.value.isBuffering == true)
+                          ? Center(
+                              key: const ValueKey('player-buffering'),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xD9101218),
+                                  borderRadius: BorderRadius.circular(18),
+                                  border: Border.all(color: Colors.white.withValues(alpha: .12)),
+                                ),
+                                child: const Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    SizedBox(
+                                      width: 23,
+                                      height: 23,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2.6,
+                                        color: lime,
+                                      ),
+                                    ),
+                                    SizedBox(width: 12),
+                                    Text('Buffering…', style: TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w800,
+                                    )),
+                                  ],
+                                ),
+                              ),
+                            )
+                          : const SizedBox.shrink(key: ValueKey('player-ready')),
             ),
           ),
         ),
@@ -1390,9 +1426,14 @@ class _WatchScreenState extends State<WatchScreen> {
         ],
         const SizedBox(height: 14),
         Row(children: [
-          const Expanded(
-            child: Text('PLAYBACK SERVERS',
-                style: TextStyle(color: muted, fontWeight: FontWeight.w800, letterSpacing: 1.2)),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('PLAYBACK SERVERS',
+                  style: TextStyle(color: muted, fontWeight: FontWeight.w800, letterSpacing: 1.2)),
+              const SizedBox(height: 3),
+              Text('${_filteredStreams.length} available · choose one to play',
+                  style: const TextStyle(color: muted, fontSize: 11)),
+            ]),
           ),
           PopupMenuButton<String>(
             tooltip: 'Sort servers',
@@ -1450,17 +1491,70 @@ class _WatchScreenState extends State<WatchScreen> {
                 ),
               );
             }
-            return Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: visibleServers
-                  .map((choice) => ChoiceChip(
-                        selected: choice.url == active?.url,
-                        label: Text(choice.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-                        avatar: Icon(choice.isDirect ? Icons.play_arrow_rounded : Icons.language_rounded, size: 17),
-                        onSelected: (_) => _selectStream(choice),
-                      ))
-                  .toList(),
+            return Column(
+              children: visibleServers.map((choice) {
+                final selected = choice.url == active?.url;
+                final host = Uri.tryParse(choice.url)?.host ?? 'Unknown host';
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Material(
+                    color: selected ? lime.withValues(alpha: .09) : surface,
+                    borderRadius: BorderRadius.circular(16),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(16),
+                      onTap: selected || loadingPlayer || webLoading
+                          ? null
+                          : () => _selectStream(choice, userInitiated: true),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(
+                            color: selected ? lime.withValues(alpha: .65) : Colors.white.withValues(alpha: .08),
+                          ),
+                        ),
+                        child: Row(children: [
+                          Container(
+                            width: 40,
+                            height: 40,
+                            decoration: BoxDecoration(
+                              color: selected ? lime.withValues(alpha: .16) : Colors.white.withValues(alpha: .06),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Icon(
+                              choice.isDirect ? Icons.play_circle_outline_rounded : Icons.language_rounded,
+                              color: selected ? lime : muted,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(choice.title, maxLines: 1, overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontWeight: FontWeight.w800)),
+                                const SizedBox(height: 3),
+                                Text('$host · ${choice.playbackKind}',
+                                  maxLines: 1, overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(color: muted, fontSize: 11)),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          if (selected)
+                            const Row(mainAxisSize: MainAxisSize.min, children: [
+                              Icon(Icons.graphic_eq_rounded, color: lime, size: 17),
+                              SizedBox(width: 4),
+                              Text('Active', style: TextStyle(color: lime, fontSize: 11, fontWeight: FontWeight.w800)),
+                            ])
+                          else
+                            const Icon(Icons.chevron_right_rounded, color: muted),
+                        ]),
+                      ),
+                    ),
+                  ),
+                );
+              }).toList(),
             );
           }),
         ],
