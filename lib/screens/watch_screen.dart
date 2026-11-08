@@ -74,7 +74,7 @@ class _WatchScreenState extends State<WatchScreen> {
   Future<void> _saveLastServer(Anime episode, StreamChoice choice) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_lastServerKey(episode), choice.url);
+      await prefs.setString(_lastServerKey(episode), choice.cacheKey);
     } catch (_) {}
   }
 
@@ -228,7 +228,7 @@ class _WatchScreenState extends State<WatchScreen> {
         final prefs = await SharedPreferences.getInstance();
         final lastUrl = prefs.getString(_lastServerKey(episode));
         for (final option in pool) {
-          if (option.url == lastUrl) {
+          if (option.cacheKey == lastUrl) {
             remembered = option;
             break;
           }
@@ -249,10 +249,10 @@ class _WatchScreenState extends State<WatchScreen> {
 
   Future<void> _selectStream(StreamChoice choice, {bool userInitiated = false}) async {
     if (userInitiated) {
-      _attemptedServerUrls.remove(choice.url);
-      _failedServerUrls.remove(choice.url);
+      _attemptedServerUrls.remove(choice.cacheKey);
+      _failedServerUrls.remove(choice.cacheKey);
     }
-    if (!_attemptedServerUrls.add(choice.url) && !userInitiated) return;
+    if (!_attemptedServerUrls.add(choice.cacheKey) && !userInitiated) return;
     final old = controller;
     controller = null;
     if (old != null) {
@@ -325,7 +325,7 @@ class _WatchScreenState extends State<WatchScreen> {
       setState(() => loadingPlayer = false);
       _scheduleHide();
     } catch (_) {
-      _failedServerUrls.add(choice.url);
+      _failedServerUrls.add(choice.cacheKey);
       final failedController = controller;
       controller = null;
       final failedProxy = _abyssProxy;
@@ -352,7 +352,7 @@ class _WatchScreenState extends State<WatchScreen> {
     final pool = streams;
     StreamChoice? next;
     for (final choice in pool) {
-      if (!_attemptedServerUrls.contains(choice.url) && !_failedServerUrls.contains(choice.url)) {
+      if (!_attemptedServerUrls.contains(choice.cacheKey) && !_failedServerUrls.contains(choice.cacheKey)) {
         next = choice;
         break;
       }
@@ -377,7 +377,7 @@ class _WatchScreenState extends State<WatchScreen> {
 
   Future<void> _handleCurrentServerFailure() async {
     final failed = active;
-    if (failed == null || !_failedServerUrls.add(failed.url)) return;
+    if (failed == null || !_failedServerUrls.add(failed.cacheKey)) return;
     final old = controller;
     controller = null;
     if (old != null) {
