@@ -400,6 +400,9 @@ class StreamChoice {
   final String language;
   final AbyssVideoSource? abyssSource;
   bool get isAbyss => abyssSource != null;
+  String get cacheKey => isAbyss
+      ? '$url|${abyssSource!.label}|${abyssSource!.size}'
+      : url;
   bool get isDirect => isAbyss || type == 'direct' || AniApi.isDirectUrl(url);
 
   bool get isShortLink {
