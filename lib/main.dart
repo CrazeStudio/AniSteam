@@ -187,35 +187,77 @@ class _AppShellState extends State<AppShell> {
       SettingsTab(sourceMode: _sourceMode, onMode: _setSourceMode),
     ];
 
-    return Scaffold(
-      extendBody: true,
-      body: IndexedStack(index: _tab, children: pages),
-      bottomNavigationBar: FloatingNavBar(
-        index: _tab,
-        onChanged: (index) => setState(() => _tab = index),
-        items: const [
-          NavItem(
-            icon: Icons.home_outlined,
-            selectedIcon: Icons.home_rounded,
-            label: 'Home',
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final desktop = constraints.maxWidth >= 800;
+        return Scaffold(
+          extendBody: !desktop,
+          body: Row(
+            children: [
+              if (desktop) ...[
+                NavigationRail(
+                  backgroundColor: bg,
+                  selectedIndex: _tab,
+                  onDestinationSelected: (index) => setState(() => _tab = index),
+                  labelType: NavigationRailLabelType.all,
+                  destinations: const [
+                    NavigationRailDestination(
+                      icon: Icon(Icons.home_outlined),
+                      selectedIcon: Icon(Icons.home_rounded),
+                      label: Text('Home'),
+                    ),
+                    NavigationRailDestination(
+                      icon: Icon(Icons.search_rounded),
+                      selectedIcon: Icon(Icons.search_rounded),
+                      label: Text('Search'),
+                    ),
+                    NavigationRailDestination(
+                      icon: Icon(Icons.history_rounded),
+                      selectedIcon: Icon(Icons.history_rounded),
+                      label: Text('History'),
+                    ),
+                    NavigationRailDestination(
+                      icon: Icon(Icons.tune_rounded),
+                      selectedIcon: Icon(Icons.tune_rounded),
+                      label: Text('Settings'),
+                    ),
+                  ],
+                ),
+                const VerticalDivider(width: 1, thickness: 1, color: hairline),
+              ],
+              Expanded(child: IndexedStack(index: _tab, children: pages)),
+            ],
           ),
-          NavItem(
-            icon: Icons.search_rounded,
-            selectedIcon: Icons.search_rounded,
-            label: 'Search',
-          ),
-          NavItem(
-            icon: Icons.history_rounded,
-            selectedIcon: Icons.history_rounded,
-            label: 'History',
-          ),
-          NavItem(
-            icon: Icons.tune_rounded,
-            selectedIcon: Icons.tune_rounded,
-            label: 'Settings',
-          ),
-        ],
-      ),
+          bottomNavigationBar: desktop
+              ? null
+              : FloatingNavBar(
+                  index: _tab,
+                  onChanged: (index) => setState(() => _tab = index),
+                  items: const [
+                    NavItem(
+                      icon: Icons.home_outlined,
+                      selectedIcon: Icons.home_rounded,
+                      label: 'Home',
+                    ),
+                    NavItem(
+                      icon: Icons.search_rounded,
+                      selectedIcon: Icons.search_rounded,
+                      label: 'Search',
+                    ),
+                    NavItem(
+                      icon: Icons.history_rounded,
+                      selectedIcon: Icons.history_rounded,
+                      label: 'History',
+                    ),
+                    NavItem(
+                      icon: Icons.tune_rounded,
+                      selectedIcon: Icons.tune_rounded,
+                      label: 'Settings',
+                    ),
+                  ],
+                ),
+        );
+      },
     );
   }
 }
