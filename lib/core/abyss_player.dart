@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:collection';
 import 'dart:io';
 import 'dart:math' as math;
 
@@ -169,6 +170,8 @@ class AbyssLocalProxy {
   final HttpServer _server;
   final AbyssVideoSource source;
   final Uint8List _firstSegment;
+  final LinkedHashMap<int, Uint8List> _segmentCache = LinkedHashMap<int, Uint8List>();
+  final Map<int, Future<Uint8List>> _segmentRequests = <int, Future<Uint8List>>{};
   bool _closed = false;
 
   Uri get uri => Uri.parse('http://127.0.0.1:${_server.port}/video.mp4');
@@ -181,6 +184,7 @@ class AbyssLocalProxy {
         .timeout(const Duration(seconds: 35));
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0, shared: false);
     final proxy = AbyssLocalProxy._(server, source, firstSegment);
+    proxy._segmentCache[0] = firstSegment;
     server.listen(proxy._handle);
     return proxy;
   }
@@ -281,11 +285,40 @@ class AbyssLocalProxy {
     }
   }
 
+  Future<Uint8List> _segment(int index) {
+    final cached = _segmentCache.remove(index);
+    if (cached != null) {
+      _segmentCache[index] = cached;
+      return Future.value(cached);
+    }
+    return _segmentRequests.putIfAbsent(index, () async {
+      try {
+        final bytes = await _fetchSegment(source, index);
+        _segmentCache[index] = bytes;
+        // Bounded rolling cache: smooth playback/seeking without retaining
+        // an entire large video in device memory.
+        while (_segmentCache.length > 8) {
+          _segmentCache.remove(_segmentCache.keys.first);
+        }
+        return bytes;
+      } finally {
+        _segmentRequests.remove(index);
+      }
+    });
+  }
+
   Stream<List<int>> _readRange(int start, int end) async* {
     final first = start ~/ _abyssFragmentSize;
     final last = end ~/ _abyssFragmentSize;
     for (var index = first; index <= last; index++) {
-      final bytes = index == 0 ? _firstSegment : await _fetchSegment(source, index);
+      final bytes = await _segment(index);
+      // Fetch upcoming fragments while the current one is consumed.
+      for (var ahead = 1; ahead <= 2 && index + ahead <= last + 2; ahead++) {
+        final nextIndex = index + ahead;
+        if (nextIndex * _abyssFragmentSize < source.size) {
+          unawaited(_segment(nextIndex).catchError((_) => Uint8List(0)));
+        }
+      }
       final segmentStart = index * _abyssFragmentSize;
       final from = math.max(0, start - segmentStart);
       final to = math.min(bytes.length, end - segmentStart + 1);
