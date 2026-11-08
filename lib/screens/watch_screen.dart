@@ -360,9 +360,9 @@ class _WatchScreenState extends State<WatchScreen> {
       if (mounted) {
         setState(() {
           loadingPlayer = false;
-          errorMessage = 'This server failed. Looking for another available server…';
+          webLoading = false;
+          errorMessage = 'This server failed: ${_lastPlaybackError ?? 'Unknown playback error'}. Choose another server manually using the server button.';
         });
-        await _tryNextServer();
       }
     }
   }
@@ -408,7 +408,13 @@ class _WatchScreenState extends State<WatchScreen> {
         await old.dispose();
       } catch (_) {}
     }
-    await _tryNextServer();
+    if (mounted) {
+      setState(() {
+        loadingPlayer = false;
+        webLoading = false;
+        errorMessage = 'This server stopped playing. Choose another server manually using the server button.';
+      });
+    }
   }
 
   void _onVideoTick() {
@@ -983,7 +989,7 @@ class _WatchScreenState extends State<WatchScreen> {
         if (request.isForMainFrame == true && mounted) {
           setState(() {
             webLoading = false;
-            errorMessage = 'This embedded server failed. Trying another available server…';
+            errorMessage = 'This embedded server failed. Choose another server manually using the server button.';
           });
           unawaited(_handleCurrentServerFailure());
         }
