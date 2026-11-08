@@ -12,7 +12,7 @@ import 'package:http/http.dart' as http;
 
 const _abyssBase = 'https://abysscdn.com';
 const _abyssFragmentSize = 2 * 1024 * 1024;
-const _abyssUserAgent = 'AniSteam-AbyssPlayer/1.0';
+const _abyssUserAgent = 'Mozilla/5.0 (Linux; Android 12; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
 
 class AbyssVideoSource {
   const AbyssVideoSource({
@@ -23,6 +23,7 @@ class AbyssVideoSource {
     required this.md5Id,
     required this.subdomain,
     required this.cdnDomain,
+    required this.playerUrl,
   });
 
   final String videoId;
@@ -32,6 +33,7 @@ class AbyssVideoSource {
   final int md5Id;
   final String subdomain;
   final String cdnDomain;
+  final String playerUrl;
 
   String get cdnHost => '$subdomain.$cdnDomain';
   String get displayLabel => label.isEmpty ? 'Abyss video' : label;
@@ -145,6 +147,7 @@ class AbyssPlayerResolver {
         md5Id: md5Id,
         subdomain: sub,
         cdnDomain: domain.substring(domain.indexOf('.') + 1),
+        playerUrl: playerUrl,
       ));
     }
     result.sort((a, b) => a.size.compareTo(b.size));
@@ -197,13 +200,30 @@ class AbyssLocalProxy {
     if (expected <= 0) throw HttpException('Abyss segment index is outside the video.');
     final token = _segmentToken(source, index);
     final uri = Uri.https(source.cdnHost, '/sora/${source.size}/$token');
-    final response = await http.get(uri, headers: const {
+    final playerUri = Uri.tryParse(source.playerUrl);
+    final referer = playerUri != null && playerUri.hasScheme
+        ? playerUri.toString()
+        : 'https://player.abyssplayer.com/';
+    final origin = playerUri != null && playerUri.hasScheme
+        ? playerUri.origin
+        : 'https://player.abyssplayer.com';
+    // Abyss CDN applies hotlink checks. Use the originating player page as
+    // Referer/Origin instead of incorrectly claiming the CDN is the referrer.
+    final headers = <String, String>{
       'User-Agent': _abyssUserAgent,
-      'Referer': 'https://abysscdn.com/',
+      'Referer': referer,
+      'Origin': origin,
+      'Accept': '*/*',
       'Accept-Encoding': 'identity',
-    }).timeout(const Duration(seconds: 35));
+      'Connection': 'keep-alive',
+    };
+    final response = await http.get(uri, headers: headers)
+        .timeout(const Duration(seconds: 35));
     if (response.statusCode != HttpStatus.ok) {
-      throw HttpException('Abyss CDN returned HTTP ${response.statusCode} for segment $index.');
+      final detail = response.statusCode == HttpStatus.forbidden
+          ? ' (CDN rejected the player-origin request; the link may be expired or restricted)'
+          : '';
+      throw HttpException('Abyss CDN returned HTTP ${response.statusCode} for segment $index$detail.');
     }
     if (response.bodyBytes.length != expected) {
       throw HttpException(
