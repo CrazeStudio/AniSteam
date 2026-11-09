@@ -102,9 +102,12 @@ class AbyssPlayerResolver {
     final mediaKey = '$userId:$slug:$md5IdRaw';
     final key = _md5Hex(mediaKey);
     final cipherBytes = latin1.encode(media);
+    // Match the original AnimeDrive-Scapper extractor exactly:
+    // AES-256-CTR uses the complete 32-byte MD5 hex string as the key,
+    // while its first 16 bytes seed the CTR counter.
     final iv = encrypt.IV.fromUtf8(key.substring(0, 16));
     final aes = encrypt.Encrypter(encrypt.AES(
-      encrypt.Key.fromUtf8(key.substring(0, 16)),
+      encrypt.Key.fromUtf8(key),
       mode: encrypt.AESMode.ctr,
       padding: null,
     ));
@@ -200,16 +203,11 @@ class AbyssLocalProxy {
     if (expected <= 0) throw HttpException('Abyss segment index is outside the video.');
     final token = _segmentToken(source, index);
     final uri = Uri.https(source.cdnHost, '/sora/${source.size}/$token');
-    // Abyss CDN segment endpoints expect the CDN page as their referrer,
-    // not the third-party player embed URL.
-    const referer = 'https://abysscdn.com/';
-    const origin = 'https://abysscdn.com';
-    // Abyss CDN applies hotlink checks. Use the originating player page as
-    // Referer/Origin instead of incorrectly claiming the CDN is the referrer.
+    // Match AnimeDrive-Scapper: the CDN segment request uses the
+    // Abyss metadata origin as Referer; do not add a synthetic Origin header.
     final headers = <String, String>{
       'User-Agent': _abyssUserAgent,
-      'Referer': referer,
-      'Origin': origin,
+      'Referer': '$_abyssBase/',
       'Accept': '*/*',
       'Accept-Encoding': 'identity',
       'Connection': 'keep-alive',
@@ -344,12 +342,16 @@ class AbyssLocalProxy {
   }
 
   static String _segmentToken(AbyssVideoSource source, int index) {
-    // Abyss derives the segment key from the UTF-8 decimal size string.
-    // Example: MD5(utf8.encode("2048")), not MD5([2, 0, 4, 8]).
-    final key = _md5DigestHex(utf8.encode(source.size.toString()));
+    // Original extractor's Kotlin-compatible derivation converts each
+    // decimal digit to its numeric byte before MD5 (e.g. 2048 -> [2,0,4,8]).
+    final sizeBytes = source.size.toString().codeUnits
+        .map((digit) => digit - 0x30).toList(growable: false);
+    final key = _md5DigestHex(sizeBytes);
     final path = '/mp4/${source.md5Id}/${source.resId}/${source.size}/$_abyssFragmentSize/$index';
+    // The original extractor uses AES-256-CTR with the full 32-byte MD5 hex
+    // key and the first 16 bytes as the initial counter/IV.
     final aes = encrypt.Encrypter(encrypt.AES(
-      encrypt.Key.fromUtf8(key.substring(0, 16)),
+      encrypt.Key.fromUtf8(key),
       mode: encrypt.AESMode.ctr,
       padding: null,
     ));
