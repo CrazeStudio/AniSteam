@@ -464,6 +464,22 @@ class _WatchScreenState extends State<WatchScreen> {
         } catch (_) {}
       }
 
+      // If a WebView-discovered URL cannot be played natively, restore the
+      // original provider page instead of leaving the user on a dead player.
+      if (choice.source == 'WebView capture' && _capturedFromEmbed != null && mounted) {
+        final fallback = _capturedFromEmbed!;
+        _capturedFromEmbed = null;
+        _attemptedServerUrls.remove(fallback.cacheKey);
+        setState(() {
+          active = fallback;
+          loadingPlayer = false;
+          webLoading = true;
+          errorMessage = null;
+          _webViewKey = GlobalKey();
+        });
+        return;
+      }
+
       // AV1/high-bit-depth renditions can exceed the Android device decoder's
       // capabilities. Retry the next lower Abyss rendition automatically
       // before declaring the server unusable.
