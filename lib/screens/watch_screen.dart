@@ -42,6 +42,8 @@ class _WatchScreenState extends State<WatchScreen> {
   bool keepScreenAwake = true;
   StreamChoice? active;
   VideoPlayerController? controller;
+  List<VideoAudioTrack> _hlsAudioTracks = const [];
+  List<VideoTrack> _hlsVideoTracks = const [];
   AbyssLocalProxy? _abyssProxy;
   InAppWebViewController? webController;
   bool loadingStreams = true;
@@ -230,6 +232,8 @@ class _WatchScreenState extends State<WatchScreen> {
       serverFilter = '';
       streams = [];
       active = null;
+      _hlsAudioTracks = const [];
+      _hlsVideoTracks = const [];
       webController = null;
       loadingStreams = true;
       loadingPlayer = false;
@@ -354,6 +358,8 @@ class _WatchScreenState extends State<WatchScreen> {
     if (!mounted) return;
     setState(() {
       active = choice;
+      _hlsAudioTracks = const [];
+      _hlsVideoTracks = const [];
       loadingPlayer = choice.isDirect;
       webLoading = !choice.isDirect;
       errorMessage = null;
@@ -381,12 +387,15 @@ class _WatchScreenState extends State<WatchScreen> {
         }
         playbackUri = uri;
       }
+      final hls = choice.isHls;
       final next = VideoPlayerController.networkUrl(
         playbackUri,
+        formatHint: hls ? VideoFormat.hls : null,
         videoPlayerOptions: VideoPlayerOptions(mixWithOthers: false),
       );
       controller = next;
       await next.initialize().timeout(const Duration(seconds: 40));
+      if (hls) unawaited(_refreshHlsTracks(next));
       if (!mounted || controller != next || selectionGeneration != _selectionGeneration) {
         await next.dispose();
         return;
@@ -740,6 +749,133 @@ class _WatchScreenState extends State<WatchScreen> {
         .where((item) => item.isAbyss && item.url == current.url)
         .toList()
       ..sort((a, b) => a.abyssSource!.size.compareTo(b.abyssSource!.size));
+  }
+
+  Future<void> _refreshHlsTracks(VideoPlayerController player) async {
+    if (!player.value.isInitialized || !player.isAudioTrackSupportAvailable() && !player.isVideoTrackSupportAvailable()) {
+      return;
+    }
+    for (var attempt = 0; attempt < 3; attempt++) {
+      try {
+        final audio = player.isAudioTrackSupportAvailable()
+            ? await player.getAudioTracks()
+            : const <VideoAudioTrack>[];
+        final video = player.isVideoTrackSupportAvailable()
+            ? await player.getVideoTracks()
+            : const <VideoTrack>[];
+        if (!mounted || controller != player) return;
+        if (audio.isNotEmpty || video.isNotEmpty || attempt == 2) {
+          setState(() {
+            _hlsAudioTracks = audio;
+            _hlsVideoTracks = video;
+          });
+          return;
+        }
+      } catch (_) {
+        if (attempt == 2) return;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 450));
+      if (!mounted || controller != player) return;
+    }
+  }
+
+  String _audioTrackName(VideoAudioTrack track) {
+    final label = track.label?.trim() ?? '';
+    final language = track.language?.trim() ?? '';
+    if (label.isNotEmpty && language.isNotEmpty && label.toLowerCase() != language.toLowerCase()) {
+      return '$label · $language';
+    }
+    if (label.isNotEmpty) return label;
+    if (language.isNotEmpty && language != 'und') return language.toUpperCase();
+    return 'Audio track';
+  }
+
+  Future<void> _showHlsAudioPicker() async {
+    final player = controller;
+    if (player == null || !player.isAudioTrackSupportAvailable() || _hlsAudioTracks.isEmpty) return;
+    final selected = await showModalBottomSheet<VideoAudioTrack>(
+      context: context,
+      backgroundColor: const Color(0xFF10131A),
+      builder: (context) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 18),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Audio language', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900)),
+            const SizedBox(height: 8),
+            ..._hlsAudioTracks.map((track) => ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(track.isSelected ? Icons.check_circle_rounded : Icons.headphones_rounded,
+                  color: track.isSelected ? lime : muted),
+              title: Text(_audioTrackName(track), style: const TextStyle(fontWeight: FontWeight.w800)),
+              subtitle: track.codec == null ? null : Text(track.codec!, style: const TextStyle(color: muted)),
+              trailing: track.isSelected ? const Text('Playing', style: TextStyle(color: lime, fontWeight: FontWeight.w700)) : null,
+              onTap: () => Navigator.pop(context, track),
+            )),
+          ]),
+        ),
+      ),
+    );
+    if (selected == null || !mounted || controller != player) return;
+    try {
+      await player.selectAudioTrack(selected.id);
+      await _refreshHlsTracks(player);
+    } catch (error) {
+      if (mounted) setState(() => errorMessage = 'Could not switch audio: ${error.toString().replaceFirst('Exception: ', '')}');
+    }
+  }
+
+  Future<void> _showHlsQualityPicker() async {
+    final player = controller;
+    if (player == null || !player.isVideoTrackSupportAvailable() || _hlsVideoTracks.isEmpty) return;
+    final selected = await showModalBottomSheet<Object>(
+      context: context,
+      backgroundColor: const Color(0xFF10131A),
+      builder: (context) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 18),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Video quality', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900)),
+            const SizedBox(height: 8),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.auto_awesome_rounded, color: lime),
+              title: const Text('Auto', style: TextStyle(fontWeight: FontWeight.w800)),
+              subtitle: const Text('Let the native player adapt to network conditions'),
+              onTap: () => Navigator.pop(context, '__auto__'),
+            ),
+            ..._hlsVideoTracks.map((track) {
+              final label = track.label?.trim().isNotEmpty == true
+                  ? track.label!.trim()
+                  : (track.height != null ? '${track.height}p' : 'Video rendition');
+              final detail = [
+                if (track.width != null && track.height != null) '${track.width}×${track.height}',
+                if (track.bitrate != null && track.bitrate! > 0) '${(track.bitrate! / 1000).round()} kbps',
+              ].join(' · ');
+              return ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(track.isSelected ? Icons.check_circle_rounded : Icons.hd_rounded,
+                    color: track.isSelected ? lime : muted),
+                title: Text(label, style: const TextStyle(fontWeight: FontWeight.w800)),
+                subtitle: detail.isEmpty ? null : Text(detail, style: const TextStyle(color: muted)),
+                trailing: track.isSelected ? const Text('Playing', style: TextStyle(color: lime, fontWeight: FontWeight.w700)) : null,
+                onTap: () => Navigator.pop(context, track),
+              );
+            }),
+          ]),
+        ),
+      ),
+    );
+    if (selected == null || !mounted || controller != player) return;
+    try {
+      if (selected == '__auto__') {
+        await player.selectVideoTrack(null);
+      } else if (selected is VideoTrack) {
+        await player.selectVideoTrack(selected);
+      }
+      await _refreshHlsTracks(player);
+    } catch (error) {
+      if (mounted) setState(() => errorMessage = 'Could not switch quality: ${error.toString().replaceFirst('Exception: ', '')}');
+    }
   }
 
   Future<void> _showQualityPicker() async {
@@ -1237,6 +1373,23 @@ class _WatchScreenState extends State<WatchScreen> {
                       Text('${_durationText(position)} / ${_durationText(duration)}',
                           style: const TextStyle(color: Colors.white, fontSize: 11)),
                       const Spacer(),
+                      if (active?.isHls == true &&
+                          (_hlsAudioTracks.length > 1 || _hlsVideoTracks.length > 1))
+                        PopupMenuButton<String>(
+                          tooltip: 'Audio and video options',
+                          icon: const Icon(Icons.tune_rounded, color: Colors.white),
+                          color: const Color(0xFF10131A),
+                          onSelected: (value) {
+                            if (value == 'audio') unawaited(_showHlsAudioPicker());
+                            if (value == 'quality') unawaited(_showHlsQualityPicker());
+                          },
+                          itemBuilder: (context) => [
+                            if (_hlsAudioTracks.length > 1)
+                              const PopupMenuItem(value: 'audio', child: Text('Audio language')),
+                            if (_hlsVideoTracks.length > 1)
+                              const PopupMenuItem(value: 'quality', child: Text('Video quality')),
+                          ],
+                        ),
                       if (active?.isAbyss == true && _activeAbyssQualities.length > 1)
                         TextButton.icon(
                           onPressed: loadingPlayer ? null : _showQualityPicker,

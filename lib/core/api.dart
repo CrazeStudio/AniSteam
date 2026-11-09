@@ -238,6 +238,14 @@ class AniApi {
     }).where((item) => Uri.tryParse(item.url)?.queryParameters['ep']?.isNotEmpty == true).toList();
   }
 
+  static bool isHlsUrl(String url) {
+    final uri = Uri.tryParse(url);
+    final path = uri?.path.toLowerCase() ?? '';
+    final lower = url.toLowerCase();
+    return path.endsWith('.m3u8') || lower.contains('.m3u8?') ||
+        lower.contains('/hls/') || lower.contains('format=m3u8');
+  }
+
   static bool isDirectUrl(String url) {
     final lower = url.toLowerCase();
     final clean = lower.split('?').first.split('#').first;
@@ -348,7 +356,7 @@ class AniApi {
         title: serverName,
         url: parsedEmbed.toString(),
         source: 'HiAnime',
-        type: sourceType == 'direct' ? 'direct' : 'embed',
+        type: sourceType == 'hls' || sourceType.contains('mpegurl') || isHlsUrl(embed) ? 'hls' : (sourceType == 'direct' || isDirectUrl(embed) ? 'direct' : 'embed'),
         language: (server['category'] ?? server['language'] ?? 'Default').toString(),
       ));
     }
@@ -422,10 +430,10 @@ class AniApi {
       final normalizedType = type.toLowerCase();
       final direct = isDirectUrl(url) || normalizedType == 'direct' ||
           normalizedType == 'mp4' || normalizedType == 'hls' ||
-          normalizedType == 'video' || normalizedType == 'application/x-mpegurl';
+          normalizedType == 'video' || normalizedType.contains('mpegurl');
       out.add(StreamChoice(
         title: title.trim().isEmpty ? (direct ? 'Direct stream' : 'Web player ${out.length + 1}') : title.trim(),
-        url: url, source: fallbackSource, type: direct ? 'direct' : 'embed',
+        url: url, source: fallbackSource, type: direct ? (normalizedType == 'hls' || normalizedType.contains('mpegurl') || isHlsUrl(url) ? 'hls' : 'direct') : 'embed',
         language: language.trim().isEmpty ? 'Default' : language.trim(),
       ));
     }
@@ -534,10 +542,11 @@ class StreamChoice {
   final String language;
   final AbyssVideoSource? abyssSource;
   bool get isAbyss => abyssSource != null;
+  bool get isHls => type.toLowerCase() == 'hls' || AniApi.isHlsUrl(url);
   String get cacheKey => isAbyss
       ? '$url|${abyssSource!.label}|${abyssSource!.size}|${abyssSource!.resId}|${abyssSource!.subdomain}'
       : url;
-  bool get isDirect => isAbyss || type == 'direct' || AniApi.isDirectUrl(url);
+  bool get isDirect => isAbyss || type == 'direct' || type == 'hls' || AniApi.isDirectUrl(url);
 
   bool get isShortLink {
     final host = Uri.tryParse(url)?.host.toLowerCase() ?? '';
