@@ -246,28 +246,72 @@ class AniApi {
   }
 
 
+  static String? _hiAnimeEpisodeId(String episodeUrl) {
+    final uri = Uri.tryParse(episodeUrl);
+    if (uri == null) return null;
+    for (final key in ['ep', 'episodeId', 'episode_id', 'id']) {
+      final value = uri.queryParameters[key]?.trim();
+      if (value != null && RegExp(r'^\\d+$').hasMatch(value)) return value;
+    }
+    final match = RegExp(r'(?:episode-|/)(\\d+)(?:/)?$').firstMatch(uri.path);
+    return match?.group(1);
+  }
+
+  static List<Map<String, dynamic>> _serverEntries(dynamic payload) {
+    dynamic node = payload;
+    for (var depth = 0; depth < 8; depth++) {
+      if (node is String) {
+        try { node = jsonDecode(node); } catch (_) { return []; }
+      }
+      if (node is List) {
+        final rows = <Map<String, dynamic>>[];
+        for (final item in node) {
+          if (item is Map) rows.add(Map<String, dynamic>.from(item));
+          else if (item is List || item is String) rows.addAll(_serverEntries(item));
+        }
+        return rows;
+      }
+      if (node is! Map) return [];
+      final map = Map<String, dynamic>.from(node);
+      dynamic next;
+      for (final key in ['servers', 'serverList', 'items', 'data', 'result', 'response']) {
+        final value = map[key];
+        if (value is List || value is Map || value is String) {
+          next = value;
+          break;
+        }
+      }
+      if (next == null) return [];
+      node = next;
+    }
+    return [];
+  }
+
   static Future<List<StreamChoice>> streams(Anime episode) async {
-    if (episode.source.toLowerCase().contains('animesalt')) {
+    final provider = episode.source.toLowerCase().replaceAll(RegExp(r'[^a-z]'), '');
+    if (provider.contains('animesalt')) {
       final raw = await get('/api/animesalt/streams', {'url': episode.url});
       final choices = _parseStreams(raw, 'AnimeSalt');
       if (choices.isNotEmpty) return _expandAbyssChoices(choices);
-      throw Exception('No playable server was returned for this AnimeSalt episode.');
+      throw Exception('No playable server was returned for this AnimeSalt episode. Response contained no recognized player URLs.');
+    }
+    if (!provider.contains('hianime')) {
+      throw Exception('Unsupported episode provider: ${episode.source}. Expected HiAnime or AnimeSalt.');
     }
 
-    final uri = Uri.tryParse(episode.url);
-    final episodeId = uri?.queryParameters['ep'];
-    if (episodeId == null || !RegExp(r'^\d+$').hasMatch(episodeId)) {
-      throw Exception('This HiAnime episode is missing its episode ID. Reopen the series and select the episode again.');
+    final episodeId = _hiAnimeEpisodeId(episode.url);
+    if (episodeId == null) {
+      throw Exception('This HiAnime episode URL has no numeric episode ID: ${episode.url}');
     }
     final payload = await get('/api/episode/$episodeId/servers');
-    final serverRows = maps(payload);
+    final serverRows = _serverEntries(payload);
     final choices = <StreamChoice>[];
     final seen = <String>{};
     final sourceErrors = <String>[];
 
     for (final server in serverRows) {
-      final serverId = (server['serverId'] ?? server['id'] ?? '').toString().trim();
-      final serverName = (server['name'] ?? server['server'] ?? 'Server').toString();
+      final serverId = (server['serverId'] ?? server['server_id'] ?? server['id'] ?? '').toString().trim();
+      final serverName = (server['name'] ?? server['server'] ?? server['title'] ?? 'Server').toString();
       if (serverId.isEmpty) continue;
 
       // The AniSteam API already resolves approved public embed URLs in its
