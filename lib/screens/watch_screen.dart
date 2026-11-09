@@ -63,6 +63,7 @@ class _WatchScreenState extends State<WatchScreen> {
   final Set<String> _attemptedServerUrls = <String>{};
   final Set<String> _failedServerUrls = <String>{};
   Duration _lastSavedPosition = Duration.zero;
+  int _episodeLoadGeneration = 0;
 
   // Double-tap seek feedback.
   int seekFlash = 0; // -1 back, 0 none, 1 forward
@@ -194,6 +195,7 @@ class _WatchScreenState extends State<WatchScreen> {
   }
 
   Future<void> _loadEpisode(Anime episode, {int? index}) async {
+    final loadGeneration = ++_episodeLoadGeneration;
     hideTimer?.cancel();
     _attemptedServerUrls.clear();
     _failedServerUrls.clear();
@@ -213,7 +215,12 @@ class _WatchScreenState extends State<WatchScreen> {
       old.removeListener(_onVideoTick);
       await old.dispose();
     }
-    if (!mounted) return;
+    final previousProxy = _abyssProxy;
+    _abyssProxy = null;
+    if (previousProxy != null) {
+      try { await previousProxy.close(); } catch (_) {}
+    }
+    if (!mounted || loadGeneration != _episodeLoadGeneration) return;
     serverFilterController.clear();
     setState(() {
       currentEpisode = episode;
@@ -233,7 +240,7 @@ class _WatchScreenState extends State<WatchScreen> {
     });
     try {
       final result = await AniApi.streams(episode);
-      if (!mounted) return;
+      if (!mounted || loadGeneration != _episodeLoadGeneration) return;
       setState(() {
         streams = result;
         loadingStreams = false;
@@ -254,10 +261,11 @@ class _WatchScreenState extends State<WatchScreen> {
           }
         }
       } catch (_) {}
+      if (!mounted || loadGeneration != _episodeLoadGeneration) return;
       final preferred = remembered ?? pool.firstWhere((item) => item.isDirect, orElse: () => pool.first);
       await _selectStream(preferred);
     } catch (e) {
-      if (mounted) {
+      if (mounted && loadGeneration == _episodeLoadGeneration) {
         final detail = e.toString().replaceFirst('Exception: ', '').trim();
         setState(() {
           loadingStreams = false;
@@ -985,7 +993,8 @@ class _WatchScreenState extends State<WatchScreen> {
         color: Colors.black,
         child: Center(
           child: FittedBox(
-            fit: isFullscreen ? BoxFit.cover : BoxFit.contain,
+            // Never crop the encoded frame in fullscreen; preserve the full image.
+            fit: BoxFit.contain,
             child: SizedBox(
               width: c.value.size.width,
               height: c.value.size.height,
@@ -1442,7 +1451,41 @@ class _WatchScreenState extends State<WatchScreen> {
                         child: errorMessage != null
                             ? Padding(
                                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                                child: Text(errorMessage!, style: const TextStyle(color: warm)),
+                                child: Container(
+                                  width: double.infinity,
+                                  padding: const EdgeInsets.all(13),
+                                  decoration: BoxDecoration(
+                                    color: warm.withValues(alpha: .08),
+                                    borderRadius: BorderRadius.circular(14),
+                                    border: Border.all(color: warm.withValues(alpha: .28)),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Row(children: [
+                                        const Icon(Icons.warning_amber_rounded, color: warm, size: 19),
+                                        const SizedBox(width: 8),
+                                        const Expanded(child: Text('Playback issue', style: TextStyle(fontWeight: FontWeight.w800))),
+                                        IconButton(
+                                          visualDensity: VisualDensity.compact,
+                                          tooltip: 'Retry playback',
+                                          onPressed: loadingPlayer ? null : _reloadPlayback,
+                                          icon: const Icon(Icons.refresh_rounded),
+                                        ),
+                                      ]),
+                                      Text(errorMessage!, style: const TextStyle(color: warm, height: 1.4)),
+                                      if (streams.isNotEmpty)
+                                        Align(
+                                          alignment: Alignment.centerRight,
+                                          child: TextButton.icon(
+                                            onPressed: _showServerPicker,
+                                            icon: const Icon(Icons.dns_rounded, size: 17),
+                                            label: const Text('Choose server'),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
                               )
                             : const SizedBox(width: double.infinity),
                       ),
