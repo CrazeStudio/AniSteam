@@ -104,7 +104,7 @@ class AbyssPlayerResolver {
     final cipherBytes = latin1.encode(media);
     final iv = encrypt.IV.fromUtf8(key.substring(0, 16));
     final aes = encrypt.Encrypter(encrypt.AES(
-      encrypt.Key.fromUtf8(key),
+      encrypt.Key.fromUtf8(key.substring(0, 16)),
       mode: encrypt.AESMode.ctr,
       padding: null,
     ));
@@ -201,12 +201,10 @@ class AbyssLocalProxy {
     final token = _segmentToken(source, index);
     final uri = Uri.https(source.cdnHost, '/sora/${source.size}/$token');
     final playerUri = Uri.tryParse(source.playerUrl);
-    final referer = playerUri != null && playerUri.hasScheme
-        ? playerUri.toString()
-        : 'https://player.abyssplayer.com/';
-    final origin = playerUri != null && playerUri.hasScheme
-        ? playerUri.origin
-        : 'https://player.abyssplayer.com';
+    // Abyss CDN segment endpoints expect the CDN page as their referrer,
+    // not the third-party player embed URL.
+    const referer = 'https://abysscdn.com/';
+    const origin = 'https://abysscdn.com';
     // Abyss CDN applies hotlink checks. Use the originating player page as
     // Referer/Origin instead of incorrectly claiming the CDN is the referrer.
     final headers = <String, String>{
@@ -347,19 +345,12 @@ class AbyssLocalProxy {
   }
 
   static String _segmentToken(AbyssVideoSource source, int index) {
-    // Abyss derives the segment key from a numeric value, not its UTF-8 text.
-    // Each decimal digit is converted to its numeric byte (e.g. "2048" ->
-    // [2, 0, 4, 8]) before MD5. Hashing ASCII digits produces valid-looking
-    // tokens that the CDN rejects with HTTP 404.
-    final sizeBytes = source.size
-        .toString()
-        .codeUnits
-        .map((digit) => digit - 0x30)
-        .toList(growable: false);
-    final key = _md5DigestHex(sizeBytes);
+    // Abyss derives the segment key from the UTF-8 decimal size string.
+    // Example: MD5(utf8.encode("2048")), not MD5([2, 0, 4, 8]).
+    final key = _md5DigestHex(utf8.encode(source.size.toString()));
     final path = '/mp4/${source.md5Id}/${source.resId}/${source.size}/$_abyssFragmentSize/$index';
     final aes = encrypt.Encrypter(encrypt.AES(
-      encrypt.Key.fromUtf8(key),
+      encrypt.Key.fromUtf8(key.substring(0, 16)),
       mode: encrypt.AESMode.ctr,
       padding: null,
     ));
