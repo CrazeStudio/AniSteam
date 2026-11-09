@@ -1373,17 +1373,22 @@ class _WatchScreenState extends State<WatchScreen> {
                       Text('${_durationText(position)} / ${_durationText(duration)}',
                           style: const TextStyle(color: Colors.white, fontSize: 11)),
                       const Spacer(),
-                      if (active?.isHls == true && _hlsAudioTracks.length > 1)
-                        IconButton(
-                          tooltip: 'Audio language',
-                          onPressed: _showHlsAudioPicker,
-                          icon: const Icon(Icons.headphones_rounded, color: Colors.white),
-                        ),
-                      if (active?.isHls == true && _hlsVideoTracks.length > 1)
-                        IconButton(
-                          tooltip: 'Video quality',
-                          onPressed: _showHlsQualityPicker,
-                          icon: const Icon(Icons.hd_rounded, color: Colors.white),
+                      if (active?.isHls == true &&
+                          (_hlsAudioTracks.length > 1 || _hlsVideoTracks.length > 1))
+                        PopupMenuButton<String>(
+                          tooltip: 'Audio and video options',
+                          icon: const Icon(Icons.tune_rounded, color: Colors.white),
+                          color: const Color(0xFF10131A),
+                          onSelected: (value) {
+                            if (value == 'audio') unawaited(_showHlsAudioPicker());
+                            if (value == 'quality') unawaited(_showHlsQualityPicker());
+                          },
+                          itemBuilder: (context) => [
+                            if (_hlsAudioTracks.length > 1)
+                              const PopupMenuItem(value: 'audio', child: Text('Audio language')),
+                            if (_hlsVideoTracks.length > 1)
+                              const PopupMenuItem(value: 'quality', child: Text('Video quality')),
+                          ],
                         ),
                       if (active?.isAbyss == true && _activeAbyssQualities.length > 1)
                         TextButton.icon(
