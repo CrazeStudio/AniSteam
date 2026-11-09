@@ -398,7 +398,7 @@ class AniApi {
     const urlKeys = {
       'url', 'link', 'src', 'file', 'embed_url', 'embedurl', 'embed', 'stream_url',
       'streamurl', 'video_url', 'videourl', 'iframe', 'iframe_url', 'iframeurl',
-      'player_url', 'playerurl', 'hls', 'm3u8', 'mp4', 'source', 'content_url',
+      'player_url', 'playerurl', 'hls', 'm3u8', 'mp4', 'content_url',
     };
     final urlPattern = RegExp(r'''(?:https?:)?//[^\s"'<>\\]+''', caseSensitive: false);
     String textValue(dynamic value) => value == null ? '' : (value is String || value is num ? value.toString().trim() : '');
@@ -474,7 +474,7 @@ class AniApi {
         final language = ['language', 'category', 'lang']
             .map((key) => textValue(map[key])).firstWhere((x) => x.isNotEmpty, orElse: () => languageHint);
 
-        var foundPrimary = false;
+        final beforePrimary = out.length;
         for (final entry in map.entries) {
           final key = entry.key.toLowerCase();
           if (excluded.contains(key)) continue;
@@ -482,11 +482,13 @@ class AniApi {
             final value = textValue(entry.value);
             if (value.isNotEmpty) {
               addFromText(value, title, key.contains('direct') ? 'direct' : type, language);
-              foundPrimary = true;
             }
           }
         }
-        if (foundPrimary) return;
+        // A field being present does not mean it contained a playable URL.
+        // In particular, AnimeSalt's "source" field can be provider metadata;
+        // treating it as a URL caused the parser to skip the real link/embed.
+        if (out.length > beforePrimary) return;
 
         for (final entry in map.entries) {
           final key = entry.key.toLowerCase();
