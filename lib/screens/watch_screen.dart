@@ -821,6 +821,16 @@ class _WatchScreenState extends State<WatchScreen> {
     return 'Audio track';
   }
 
+  String get _selectedAudioLanguage {
+    final selected = _hlsAudioTracks.where((track) => track.isSelected).firstOrNull;
+    if (selected == null) return 'Audio';
+    final language = selected.language?.trim() ?? '';
+    final label = selected.label?.trim() ?? '';
+    if (label.isNotEmpty) return label;
+    if (language.isNotEmpty && language != 'und') return language.toUpperCase();
+    return 'Audio';
+  }
+
   Future<void> _showHlsAudioPicker() async {
     final player = controller;
     if (player == null || !player.isAudioTrackSupportAvailable() || _hlsAudioTracks.isEmpty) return;
@@ -1404,21 +1414,30 @@ class _WatchScreenState extends State<WatchScreen> {
                       Text('${_durationText(position)} / ${_durationText(duration)}',
                           style: const TextStyle(color: Colors.white, fontSize: 11)),
                       const Spacer(),
-                      if (active?.isHls == true &&
-                          (_hlsAudioTracks.length > 1 || _hlsVideoTracks.length > 1))
+                      if (active?.isHls == true && _hlsAudioTracks.isNotEmpty)
+                        TextButton.icon(
+                          onPressed: _showHlsAudioPicker,
+                          style: TextButton.styleFrom(
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(horizontal: 5),
+                            minimumSize: const Size(0, 36),
+                          ),
+                          icon: const Icon(Icons.audiotrack_rounded, size: 18),
+                          label: Text(
+                            _selectedAudioLanguage,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800),
+                          ),
+                        ),
+                      if (active?.isHls == true && _hlsVideoTracks.length > 1)
                         PopupMenuButton<String>(
-                          tooltip: 'Audio and video options',
+                          tooltip: 'Video quality',
                           icon: const Icon(Icons.tune_rounded, color: Colors.white),
                           color: const Color(0xFF10131A),
-                          onSelected: (value) {
-                            if (value == 'audio') unawaited(_showHlsAudioPicker());
-                            if (value == 'quality') unawaited(_showHlsQualityPicker());
-                          },
-                          itemBuilder: (context) => [
-                            if (_hlsAudioTracks.length > 1)
-                              const PopupMenuItem(value: 'audio', child: Text('Audio language')),
-                            if (_hlsVideoTracks.length > 1)
-                              const PopupMenuItem(value: 'quality', child: Text('Video quality')),
+                          onSelected: (_) => unawaited(_showHlsQualityPicker()),
+                          itemBuilder: (context) => const [
+                            PopupMenuItem(value: 'quality', child: Text('Video quality')),
                           ],
                         ),
                       if (active?.isAbyss == true && _activeAbyssQualities.length > 1)
