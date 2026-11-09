@@ -356,7 +356,7 @@ class AniApi {
         title: serverName,
         url: parsedEmbed.toString(),
         source: 'HiAnime',
-        type: sourceType == 'direct' ? 'direct' : 'embed',
+        type: sourceType == 'hls' || isHlsUrl(embed) ? 'hls' : (sourceType == 'direct' || isDirectUrl(embed) ? 'direct' : 'embed'),
         language: (server['category'] ?? server['language'] ?? 'Default').toString(),
       ));
     }
@@ -433,7 +433,7 @@ class AniApi {
           normalizedType == 'video' || normalizedType == 'application/x-mpegurl';
       out.add(StreamChoice(
         title: title.trim().isEmpty ? (direct ? 'Direct stream' : 'Web player ${out.length + 1}') : title.trim(),
-        url: url, source: fallbackSource, type: direct ? 'direct' : 'embed',
+        url: url, source: fallbackSource, type: direct ? (normalizedType == 'hls' || isHlsUrl(url) ? 'hls' : 'direct') : 'embed',
         language: language.trim().isEmpty ? 'Default' : language.trim(),
       ));
     }
