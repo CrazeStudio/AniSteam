@@ -277,6 +277,53 @@ class _WatchScreenState extends State<WatchScreen> {
     Duration? resumePosition,
     bool resumePlayback = true,
   }) async {
+    // A failed discovery-time extraction must not silently send an
+    // AbyssPlayer selection to the embedded WebView. Retry extraction at the
+    // moment the user selects that server, then hand the resulting MP4 source
+    // to the native player.
+    if (!choice.isAbyss && AbyssPlayerResolver.supports(choice.url)) {
+      if (!mounted) return;
+      setState(() {
+        active = choice;
+        loadingPlayer = true;
+        webLoading = false;
+        errorMessage = null;
+      });
+      try {
+        final qualities = await AbyssPlayerResolver.resolve(choice.url);
+        if (!mounted) return;
+        final nativeChoices = qualities.map((quality) => StreamChoice(
+          title: '${choice.title} · ${quality.label}',
+          url: choice.url,
+          source: choice.source,
+          type: 'abyss',
+          language: choice.language,
+          abyssSource: quality,
+        )).toList();
+        setState(() {
+          streams = [
+            ...streams.where((item) => item.url != choice.url),
+            ...nativeChoices,
+          ];
+        });
+        final selected = nativeChoices.last;
+        await _selectStream(
+          selected,
+          userInitiated: userInitiated,
+          resumePosition: resumePosition,
+          resumePlayback: resumePlayback,
+        );
+      } catch (error) {
+        if (!mounted) return;
+        setState(() {
+          loadingPlayer = false;
+          webLoading = false;
+          errorMessage = 'Abyss extraction failed: ${error.toString().replaceFirst('Exception: ', '')}';
+        });
+      }
+      return;
+    }
+
     if (userInitiated) {
       _attemptedServerUrls.remove(choice.cacheKey);
       _failedServerUrls.remove(choice.cacheKey);
