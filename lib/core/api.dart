@@ -251,9 +251,9 @@ class AniApi {
     if (uri == null) return null;
     for (final key in ['ep', 'episodeId', 'episode_id', 'id']) {
       final value = uri.queryParameters[key]?.trim();
-      if (value != null && RegExp(r'^\d+.hasMatch(value)) return value;
+            if (value != null && RegExp(r'^\d+$').hasMatch(value)) return value;
     }
-    final match = RegExp(r'(?:episode-|/)(\d+)(?:/)?.firstMatch(uri.path);
+        final match = RegExp(r'(?:episode-|/)(\d+)(?:/)?$').firstMatch(uri.path);
     return match?.group(1);
   }
 
