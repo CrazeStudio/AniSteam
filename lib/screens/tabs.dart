@@ -45,10 +45,27 @@ class _HomeTabState extends State<HomeTab> {
     _bootstrap();
   }
 
+  @override
+  void didUpdateWidget(covariant HomeTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.sourceMode != widget.sourceMode) {
+      _selectedCategory = 'ALL';
+      items = const [];
+      error = null;
+      loading = true;
+      refreshing = false;
+      _bootstrap();
+    }
+  }
+
   /// Paint the saved catalogue immediately, then refresh in the background.
+  /// A generation token prevents an older provider-mode cache read from
+  /// replacing the catalogue after the user changes providers.
   Future<void> _bootstrap() async {
-    final cached = await AniApi.cachedCatalogue(widget.sourceMode);
-    if (!mounted) return;
+    final token = ++_token;
+    final mode = widget.sourceMode;
+    final cached = await AniApi.cachedCatalogue(mode);
+    if (!mounted || token != _token) return;
     if (cached.isNotEmpty) {
       setState(() {
         items = cached;
@@ -687,6 +704,29 @@ class _SearchTabState extends State<SearchTab> {
     _debounce?.cancel();
     controller.dispose();
     super.dispose();
+  }
+
+  @override
+  void didUpdateWidget(covariant SearchTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.sourceMode != widget.sourceMode) {
+      _token++;
+      _debounce?.cancel();
+      setState(() {
+        results = null;
+        error = null;
+        busy = false;
+        lastQuery = '';
+      });
+      final query = controller.text.trim();
+      if (query.isNotEmpty) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && controller.text.trim() == query) {
+            submit();
+          }
+        });
+      }
+    }
   }
 
   void _onChanged(String value) {
