@@ -370,6 +370,37 @@ class _WatchScreenState extends State<WatchScreen> {
     });
 
     if (!choice.isDirect) {
+      // First try the same public-page extraction pipeline used by
+      // Animedrive-Scapper. A successful MP4/HLS result is handed to the
+      // native Android player; keep WebView as a compatibility fallback.
+      try {
+        final extracted = await AniApi.extractStreams(
+          choice.url,
+          title: choice.title,
+          language: choice.language,
+        );
+        if (!mounted || selectionGeneration != _selectionGeneration) return;
+        if (extracted.isNotEmpty) {
+          setState(() {
+            streams = [
+              ...streams.where((item) => item.url != choice.url),
+              ...extracted,
+              choice,
+            ];
+          });
+          await _selectStream(
+            extracted.first,
+            userInitiated: userInitiated,
+            resumePosition: resumePosition,
+            resumePlayback: resumePlayback,
+          );
+          return;
+        }
+      } catch (_) {
+        // Not every embed page exposes a public media URL. Preserve the
+        // provider's embedded player rather than breaking that server.
+      }
+      if (!mounted || selectionGeneration != _selectionGeneration) return;
       _scheduleHide();
       return;
     }
