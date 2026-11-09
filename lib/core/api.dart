@@ -366,6 +366,7 @@ class AniApi {
 
   static Future<List<StreamChoice>> _expandAbyssChoices(List<StreamChoice> choices) async {
     final expanded = <StreamChoice>[];
+    final extractionErrors = <String>[];
     for (final choice in choices) {
       if (!AbyssPlayerResolver.supports(choice.url)) {
         expanded.add(choice);
@@ -383,10 +384,14 @@ class AniApi {
             abyssSource: quality,
           ));
         }
-      } catch (_) {
-        // Keep the original embedded option as a fallback if direct resolution fails.
-        expanded.add(choice);
+      } catch (error) {
+        // Do not silently route an AbyssPlayer link to the embedded WebView:
+        // that hides extraction regressions and bypasses native playback.
+        extractionErrors.add('${choice.title}: $error');
       }
+    }
+    if (expanded.isEmpty && extractionErrors.isNotEmpty) {
+      throw Exception('AbyssPlayer extraction failed: ${extractionErrors.first}');
     }
     return expanded;
   }
