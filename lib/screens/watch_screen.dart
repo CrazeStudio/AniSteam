@@ -426,6 +426,32 @@ class _WatchScreenState extends State<WatchScreen> {
           await failedController.dispose();
         } catch (_) {}
       }
+
+      // AV1/high-bit-depth renditions can exceed the Android device decoder's
+      // capabilities. Retry the next lower Abyss rendition automatically
+      // before declaring the server unusable.
+      if (choice.abyssSource != null && mounted) {
+        final lowerQualities = streams.where((item) =>
+          item.isAbyss &&
+          item.url == choice.url &&
+          item.abyssSource!.size < choice.abyssSource!.size &&
+          !_attemptedServerUrls.contains(item.cacheKey) &&
+          !_failedServerUrls.contains(item.cacheKey),
+        ).toList()
+          ..sort((a, b) => b.abyssSource!.size.compareTo(a.abyssSource!.size));
+        if (lowerQualities.isNotEmpty) {
+          final fallback = lowerQualities.first;
+          setState(() {
+            active = fallback;
+            loadingPlayer = true;
+            webLoading = false;
+            errorMessage = 'This quality is unsupported by your device. Trying ${fallback.abyssSource!.displayLabel}…';
+          });
+          await _selectStream(fallback);
+          return;
+        }
+      }
+
       if (mounted) {
         setState(() {
           loadingPlayer = false;
