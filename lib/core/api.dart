@@ -238,6 +238,14 @@ class AniApi {
     }).where((item) => Uri.tryParse(item.url)?.queryParameters['ep']?.isNotEmpty == true).toList();
   }
 
+  static bool isHlsUrl(String url) {
+    final uri = Uri.tryParse(url);
+    final path = uri?.path.toLowerCase() ?? '';
+    final lower = url.toLowerCase();
+    return path.endsWith('.m3u8') || lower.contains('.m3u8?') ||
+        lower.contains('/hls/') || lower.contains('format=m3u8');
+  }
+
   static bool isDirectUrl(String url) {
     final lower = url.toLowerCase();
     final clean = lower.split('?').first.split('#').first;
@@ -534,6 +542,7 @@ class StreamChoice {
   final String language;
   final AbyssVideoSource? abyssSource;
   bool get isAbyss => abyssSource != null;
+  bool get isHls => type.toLowerCase() == 'hls' || AniApi.isHlsUrl(url);
   String get cacheKey => isAbyss
       ? '$url|${abyssSource!.label}|${abyssSource!.size}|${abyssSource!.resId}|${abyssSource!.subdomain}'
       : url;
