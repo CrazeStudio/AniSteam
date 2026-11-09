@@ -835,34 +835,76 @@ class _WatchScreenState extends State<WatchScreen> {
   Future<void> _showHlsAudioPicker() async {
     final player = controller;
     if (player == null || !player.isAudioTrackSupportAvailable() || _hlsAudioTracks.isEmpty) return;
+
     final selected = await showModalBottomSheet<VideoAudioTrack>(
       context: context,
+      isScrollControlled: true,
       backgroundColor: const Color(0xFF10131A),
-      builder: (context) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 18),
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('Audio language', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900)),
-            const SizedBox(height: 8),
-            ..._hlsAudioTracks.map((track) => ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: Icon(track.isSelected ? Icons.check_circle_rounded : Icons.headphones_rounded,
-                  color: track.isSelected ? lime : muted),
-              title: Text(_audioTrackName(track), style: const TextStyle(fontWeight: FontWeight.w800)),
-              subtitle: track.codec == null ? null : Text(track.codec!, style: const TextStyle(color: muted)),
-              trailing: track.isSelected ? const Text('Playing', style: TextStyle(color: lime, fontWeight: FontWeight.w700)) : null,
-              onTap: () => Navigator.pop(context, track),
-            )),
-          ]),
-        ),
-      ),
+      builder: (context) {
+        final maxHeight = MediaQuery.of(context).size.height * .78;
+        return SafeArea(
+          child: SizedBox(
+            height: maxHeight,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Audio language',
+                    style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900),
+                  ),
+                  const SizedBox(height: 8),
+                  Expanded(
+                    child: ListView.separated(
+                      itemCount: _hlsAudioTracks.length,
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      separatorBuilder: (_, __) =>
+                          const Divider(height: 1, color: Color(0xFF292D38)),
+                      itemBuilder: (context, index) {
+                        final track = _hlsAudioTracks[index];
+                        return ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: Icon(
+                            track.isSelected
+                                ? Icons.check_circle_rounded
+                                : Icons.headphones_rounded,
+                            color: track.isSelected ? lime : muted,
+                          ),
+                          title: Text(
+                            _audioTrackName(track),
+                            style: const TextStyle(fontWeight: FontWeight.w800),
+                          ),
+                          subtitle: track.codec == null
+                              ? null
+                              : Text(track.codec!, style: const TextStyle(color: muted)),
+                          trailing: track.isSelected
+                              ? const Text(
+                                  'Playing',
+                                  style: TextStyle(color: lime, fontWeight: FontWeight.w700),
+                                )
+                              : null,
+                          onTap: () => Navigator.pop(context, track),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
     );
     if (selected == null || !mounted || controller != player) return;
     try {
       await player.selectAudioTrack(selected.id);
       await _refreshHlsTracks(player);
     } catch (error) {
-      if (mounted) setState(() => errorMessage = 'Could not switch audio: ${error.toString().replaceFirst('Exception: ', '')}');
+      if (mounted) {
+        setState(() => errorMessage =
+            'Could not switch audio: ${error.toString().replaceFirst('Exception: ', '')}');
+      }
     }
   }
 
