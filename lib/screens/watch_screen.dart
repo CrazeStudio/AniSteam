@@ -64,6 +64,7 @@ class _WatchScreenState extends State<WatchScreen> {
   final Set<String> _failedServerUrls = <String>{};
   Duration _lastSavedPosition = Duration.zero;
   int _episodeLoadGeneration = 0;
+  int _selectionGeneration = 0;
 
   // Double-tap seek feedback.
   int seekFlash = 0; // -1 back, 0 none, 1 forward
@@ -196,6 +197,7 @@ class _WatchScreenState extends State<WatchScreen> {
 
   Future<void> _loadEpisode(Anime episode, {int? index}) async {
     final loadGeneration = ++_episodeLoadGeneration;
+    ++_selectionGeneration;
     hideTimer?.cancel();
     _attemptedServerUrls.clear();
     _failedServerUrls.clear();
@@ -285,6 +287,7 @@ class _WatchScreenState extends State<WatchScreen> {
     Duration? resumePosition,
     bool resumePlayback = true,
   }) async {
+    final selectionGeneration = ++_selectionGeneration;
     // A failed discovery-time extraction must not silently send an
     // AbyssPlayer selection to the embedded WebView. Retry extraction at the
     // moment the user selects that server, then hand the resulting MP4 source
@@ -299,7 +302,7 @@ class _WatchScreenState extends State<WatchScreen> {
       });
       try {
         final qualities = await AbyssPlayerResolver.resolve(choice.url);
-        if (!mounted) return;
+        if (!mounted || selectionGeneration != _selectionGeneration) return;
         final nativeChoices = qualities.map((quality) => StreamChoice(
           title: '${choice.title} · ${quality.label}',
           url: choice.url,
@@ -384,7 +387,7 @@ class _WatchScreenState extends State<WatchScreen> {
       );
       controller = next;
       await next.initialize().timeout(const Duration(seconds: 40));
-      if (!mounted || controller != next) {
+      if (!mounted || controller != next || selectionGeneration != _selectionGeneration) {
         await next.dispose();
         return;
       }
@@ -421,6 +424,7 @@ class _WatchScreenState extends State<WatchScreen> {
       setState(() => loadingPlayer = false);
       _scheduleHide();
     } catch (error) {
+      if (selectionGeneration != _selectionGeneration) return;
       _lastPlaybackError = error.toString().replaceFirst('Exception: ', '').replaceFirst('HttpException: ', '');
       _failedServerUrls.add(choice.cacheKey);
       final failedController = controller;
