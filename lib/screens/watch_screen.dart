@@ -358,6 +358,8 @@ class _WatchScreenState extends State<WatchScreen> {
     if (!mounted) return;
     setState(() {
       active = choice;
+      _hlsAudioTracks = const [];
+      _hlsVideoTracks = const [];
       loadingPlayer = choice.isDirect;
       webLoading = !choice.isDirect;
       errorMessage = null;
