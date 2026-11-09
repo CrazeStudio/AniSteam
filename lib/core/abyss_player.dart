@@ -200,7 +200,6 @@ class AbyssLocalProxy {
     if (expected <= 0) throw HttpException('Abyss segment index is outside the video.');
     final token = _segmentToken(source, index);
     final uri = Uri.https(source.cdnHost, '/sora/${source.size}/$token');
-    final playerUri = Uri.tryParse(source.playerUrl);
     // Abyss CDN segment endpoints expect the CDN page as their referrer,
     // not the third-party player embed URL.
     const referer = 'https://abysscdn.com/';
