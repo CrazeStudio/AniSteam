@@ -12,7 +12,7 @@ import 'package:http/http.dart' as http;
 
 const _abyssBase = 'https://abysscdn.com';
 const _abyssFragmentSize = 2 * 1024 * 1024;
-const _abyssUserAgent = 'Mozilla/5.0 (Linux; Android 12; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
+const _abyssUserAgent = 'AbyssPythonDownloader/1.0';
 
 class AbyssVideoSource {
   const AbyssVideoSource({
@@ -45,19 +45,36 @@ class AbyssPlayerResolver {
   static bool supports(String value) {
     final uri = Uri.tryParse(value);
     final host = uri?.host.toLowerCase() ?? '';
+    const allowedHosts = {
+      'player.abyssplayer.com',
+      'abysscdn.com', 'www.abysscdn.com',
+      'playhydrax.com', 'www.playhydrax.com',
+      'zplayer.io', 'www.zplayer.io',
+      'short.ink', 'www.short.ink',
+    };
     return uri != null &&
         uri.scheme == 'https' &&
-        (host == 'player.abyssplayer.com' || host.endsWith('.abyssplayer.com'));
+        allowedHosts.contains(host);
   }
 
   static String videoIdFromUrl(String value) {
     final uri = Uri.tryParse(value);
     if (uri == null || !supports(value)) {
-      throw const FormatException('Unsupported AbyssPlayer URL.');
+      throw const FormatException('Unsupported Abyss extractor URL.');
     }
-    final id = uri.pathSegments.isEmpty ? '' : uri.pathSegments.first;
+    final host = uri.host.toLowerCase();
+    String id;
+    if (host == 'player.abyssplayer.com') {
+      id = uri.pathSegments.isEmpty ? '' : uri.pathSegments.first;
+    } else if (host.endsWith('abysscdn.com') ||
+        host.endsWith('playhydrax.com') ||
+        host.endsWith('zplayer.io')) {
+      id = uri.queryParameters['v'] ?? '';
+    } else {
+      id = uri.pathSegments.isEmpty ? '' : uri.pathSegments.last;
+    }
     if (!_idPattern.hasMatch(id)) {
-      throw const FormatException('AbyssPlayer URL does not contain a valid video ID.');
+      throw const FormatException('Abyss URL does not contain a valid video ID.');
     }
     return id;
   }
@@ -76,7 +93,14 @@ class AbyssPlayerResolver {
       throw HttpException('Abyss metadata request failed (HTTP ${response.statusCode}).');
     }
 
-    final page = utf8.decode(response.bodyBytes, allowMalformed: true);
+    final rawPage = utf8.decode(response.bodyBytes, allowMalformed: true);
+    // The reference extractor HTML-unescapes the response before locating
+    // the embedded metadata. Mirror that behavior for encoded page markup.
+    final page = rawPage
+        .replaceAll('&quot;', '"')
+        .replaceAll('&#39;', "'")
+        .replaceAll('&#x27;', "'")
+        .replaceAll('&amp;', '&');
     final match = RegExp(r'''const\s+datas\s*=\s*["']([^"']+)["']''').firstMatch(page);
     if (match == null) {
       throw const FormatException('Abyss did not return its encoded video metadata.');
