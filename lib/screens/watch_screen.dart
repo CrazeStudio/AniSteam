@@ -913,41 +913,72 @@ class _WatchScreenState extends State<WatchScreen> {
     if (player == null || !player.isVideoTrackSupportAvailable() || _hlsVideoTracks.isEmpty) return;
     final selected = await showModalBottomSheet<Object>(
       context: context,
+      isScrollControlled: true,
       backgroundColor: const Color(0xFF10131A),
-      builder: (context) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 18),
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('Video quality', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900)),
-            const SizedBox(height: 8),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.auto_awesome_rounded, color: lime),
-              title: const Text('Auto', style: TextStyle(fontWeight: FontWeight.w800)),
-              subtitle: const Text('Let the native player adapt to network conditions'),
-              onTap: () => Navigator.pop(context, '__auto__'),
+      builder: (context) {
+        final maxHeight = MediaQuery.of(context).size.height * .78;
+        return SafeArea(
+          child: SizedBox(
+            height: maxHeight,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Video quality',
+                      style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900)),
+                  const SizedBox(height: 8),
+                  Expanded(
+                    child: ListView.separated(
+                      itemCount: _hlsVideoTracks.length + 1,
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      separatorBuilder: (_, __) =>
+                          const Divider(height: 1, color: Color(0xFF292D38)),
+                      itemBuilder: (context, index) {
+                        if (index == 0) {
+                          return ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            leading: const Icon(Icons.auto_awesome_rounded, color: lime),
+                            title: const Text('Auto', style: TextStyle(fontWeight: FontWeight.w800)),
+                            subtitle: const Text('Let the native player adapt to network conditions'),
+                            onTap: () => Navigator.pop(context, '__auto__'),
+                          );
+                        }
+                        final track = _hlsVideoTracks[index - 1];
+                        final label = track.label?.trim().isNotEmpty == true
+                            ? track.label!.trim()
+                            : (track.height != null ? '${track.height}p' : 'Video rendition');
+                        final detail = [
+                          if (track.width != null && track.height != null)
+                            '${track.width}×${track.height}',
+                          if (track.bitrate != null && track.bitrate! > 0)
+                            '${(track.bitrate! / 1000).round()} kbps',
+                        ].join(' · ');
+                        return ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: Icon(
+                            track.isSelected ? Icons.check_circle_rounded : Icons.hd_rounded,
+                            color: track.isSelected ? lime : muted,
+                          ),
+                          title: Text(label, style: const TextStyle(fontWeight: FontWeight.w800)),
+                          subtitle: detail.isEmpty
+                              ? null
+                              : Text(detail, style: const TextStyle(color: muted)),
+                          trailing: track.isSelected
+                              ? const Text('Playing',
+                                  style: TextStyle(color: lime, fontWeight: FontWeight.w700))
+                              : null,
+                          onTap: () => Navigator.pop(context, track),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
             ),
-            ..._hlsVideoTracks.map((track) {
-              final label = track.label?.trim().isNotEmpty == true
-                  ? track.label!.trim()
-                  : (track.height != null ? '${track.height}p' : 'Video rendition');
-              final detail = [
-                if (track.width != null && track.height != null) '${track.width}×${track.height}',
-                if (track.bitrate != null && track.bitrate! > 0) '${(track.bitrate! / 1000).round()} kbps',
-              ].join(' · ');
-              return ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: Icon(track.isSelected ? Icons.check_circle_rounded : Icons.hd_rounded,
-                    color: track.isSelected ? lime : muted),
-                title: Text(label, style: const TextStyle(fontWeight: FontWeight.w800)),
-                subtitle: detail.isEmpty ? null : Text(detail, style: const TextStyle(color: muted)),
-                trailing: track.isSelected ? const Text('Playing', style: TextStyle(color: lime, fontWeight: FontWeight.w700)) : null,
-                onTap: () => Navigator.pop(context, track),
-              );
-            }),
-          ]),
-        ),
-      ),
+          ),
+        );
+      },
     );
     if (selected == null || !mounted || controller != player) return;
     try {
@@ -958,7 +989,8 @@ class _WatchScreenState extends State<WatchScreen> {
       }
       await _refreshHlsTracks(player);
     } catch (error) {
-      if (mounted) setState(() => errorMessage = 'Could not switch quality: ${error.toString().replaceFirst('Exception: ', '')}');
+      if (mounted) setState(() => errorMessage =
+          'Could not switch quality: ${error.toString().replaceFirst('Exception: ', '')}');
     }
   }
 
@@ -969,44 +1001,61 @@ class _WatchScreenState extends State<WatchScreen> {
 
     final selected = await showModalBottomSheet<StreamChoice>(
       context: context,
+      isScrollControlled: true,
       backgroundColor: const Color(0xFF10131A),
-      builder: (context) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 18),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('Video quality',
-                  style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900)),
-              const SizedBox(height: 6),
-              const Text('Switch quality without leaving the AniSteam player.',
-                  style: TextStyle(color: muted)),
-              const SizedBox(height: 10),
-              ...qualities.map((choice) {
-                final source = choice.abyssSource!;
-                final selectedNow = choice.cacheKey == current.cacheKey;
-                final sizeMb = source.size / (1024 * 1024);
-                return ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(
-                    selectedNow ? Icons.check_circle_rounded : Icons.high_quality_rounded,
-                    color: selectedNow ? lime : muted,
+      builder: (context) {
+        final maxHeight = MediaQuery.of(context).size.height * .78;
+        return SafeArea(
+          child: SizedBox(
+            height: maxHeight,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Video quality',
+                      style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900)),
+                  const SizedBox(height: 6),
+                  const Text('Switch quality without leaving the AniSteam player.',
+                      style: TextStyle(color: muted)),
+                  const SizedBox(height: 10),
+                  Expanded(
+                    child: ListView.separated(
+                      itemCount: qualities.length,
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      separatorBuilder: (_, __) =>
+                          const Divider(height: 1, color: Color(0xFF292D38)),
+                      itemBuilder: (context, index) {
+                        final choice = qualities[index];
+                        final source = choice.abyssSource!;
+                        final selectedNow = choice.cacheKey == current.cacheKey;
+                        final sizeMb = source.size / (1024 * 1024);
+                        return ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: Icon(
+                            selectedNow
+                                ? Icons.check_circle_rounded
+                                : Icons.high_quality_rounded,
+                            color: selectedNow ? lime : muted,
+                          ),
+                          title: Text(source.displayLabel,
+                              style: const TextStyle(fontWeight: FontWeight.w800)),
+                          subtitle: Text('${sizeMb.toStringAsFixed(0)} MB'),
+                          trailing: selectedNow
+                              ? const Text('Playing',
+                                  style: TextStyle(color: lime, fontWeight: FontWeight.w700))
+                              : const Icon(Icons.chevron_right_rounded),
+                          onTap: selectedNow ? null : () => Navigator.pop(context, choice),
+                        );
+                      },
+                    ),
                   ),
-                  title: Text(source.displayLabel,
-                      style: const TextStyle(fontWeight: FontWeight.w800)),
-                  subtitle: Text('${sizeMb.toStringAsFixed(0)} MB'),
-                  trailing: selectedNow
-                      ? const Text('Playing',
-                          style: TextStyle(color: lime, fontWeight: FontWeight.w700))
-                      : const Icon(Icons.chevron_right_rounded),
-                  onTap: selectedNow ? null : () => Navigator.pop(context, choice),
-                );
-              }),
-            ],
+                ],
+              ),
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
 
     if (selected == null || !mounted || selected.cacheKey == current.cacheKey) return;
