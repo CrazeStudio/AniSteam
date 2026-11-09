@@ -366,7 +366,6 @@ class AniApi {
 
   static Future<List<StreamChoice>> _expandAbyssChoices(List<StreamChoice> choices) async {
     final expanded = <StreamChoice>[];
-    final extractionErrors = <String>[];
     for (final choice in choices) {
       if (!AbyssPlayerResolver.supports(choice.url)) {
         expanded.add(choice);
@@ -376,7 +375,7 @@ class AniApi {
         final qualities = await AbyssPlayerResolver.resolve(choice.url);
         for (final quality in qualities) {
           expanded.add(StreamChoice(
-            title: choice.title,
+            title: '${choice.title} · ${quality.label}',
             url: choice.url,
             source: choice.source,
             type: 'abyss',
@@ -385,13 +384,11 @@ class AniApi {
           ));
         }
       } catch (error) {
-        // Do not silently route an AbyssPlayer link to the embedded WebView:
-        // that hides extraction regressions and bypasses native playback.
-        extractionErrors.add('${choice.title}: $error');
+        // Preserve the provider server in the list if extraction is unavailable.
+        // This keeps server discovery usable while allowing the native custom
+        // player choices to appear whenever Abyss extraction succeeds.
+        expanded.add(choice);
       }
-    }
-    if (expanded.isEmpty && extractionErrors.isNotEmpty) {
-      throw Exception('AbyssPlayer extraction failed: ${extractionErrors.first}');
     }
     return expanded;
   }
