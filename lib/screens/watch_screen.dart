@@ -67,6 +67,9 @@ class _WatchScreenState extends State<WatchScreen> {
   Duration _lastSavedPosition = Duration.zero;
   int _episodeLoadGeneration = 0;
   int _selectionGeneration = 0;
+  bool _nativeHandoffInProgress = false;
+  StreamChoice? _capturedFromEmbed;
+  final Set<String> _capturedMediaUrls = <String>{};
 
   // Double-tap seek feedback.
   int seekFlash = 0; // -1 back, 0 none, 1 forward
@@ -203,6 +206,9 @@ class _WatchScreenState extends State<WatchScreen> {
     hideTimer?.cancel();
     _attemptedServerUrls.clear();
     _failedServerUrls.clear();
+    _capturedMediaUrls.clear();
+    _capturedFromEmbed = null;
+    _nativeHandoffInProgress = false;
     _lastSavedPosition = Duration.zero;
     _lastPlaybackError = null;
     widget.onEpisodeChanged?.call(Anime(
@@ -370,37 +376,8 @@ class _WatchScreenState extends State<WatchScreen> {
     });
 
     if (!choice.isDirect) {
-      // First try the same public-page extraction pipeline used by
-      // Animedrive-Scapper. A successful MP4/HLS result is handed to the
-      // native Android player; keep WebView as a compatibility fallback.
-      try {
-        final extracted = await AniApi.extractStreams(
-          choice.url,
-          title: choice.title,
-          language: choice.language,
-        );
-        if (!mounted || selectionGeneration != _selectionGeneration) return;
-        if (extracted.isNotEmpty) {
-          setState(() {
-            streams = [
-              ...streams.where((item) => item.url != choice.url),
-              ...extracted,
-              choice,
-            ];
-          });
-          await _selectStream(
-            extracted.first,
-            userInitiated: userInitiated,
-            resumePosition: resumePosition,
-            resumePlayback: resumePlayback,
-          );
-          return;
-        }
-      } catch (_) {
-        // Not every embed page exposes a public media URL. Preserve the
-        // provider's embedded player rather than breaking that server.
-      }
-      if (!mounted || selectionGeneration != _selectionGeneration) return;
+      // Keep the provider page in WebView. Public media URLs are detected
+      // client-side through onLoadResource and promoted to the native player.
       _scheduleHide();
       return;
     }
@@ -419,9 +396,17 @@ class _WatchScreenState extends State<WatchScreen> {
         playbackUri = uri;
       }
       final hls = choice.isHls;
+      final referer = _capturedFromEmbed?.url;
+      final requestHeaders = referer == null
+          ? const <String, String>{}
+          : <String, String>{
+              'Referer': referer,
+              'User-Agent': 'Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36',
+            };
       final next = VideoPlayerController.networkUrl(
         playbackUri,
         formatHint: hls ? VideoFormat.hls : null,
+        httpHeaders: requestHeaders,
         videoPlayerOptions: VideoPlayerOptions(mixWithOthers: false),
       );
       controller = next;
@@ -1160,6 +1145,46 @@ class _WatchScreenState extends State<WatchScreen> {
     if (selected != null && mounted && selected != currentIndex) await _playEpisode(selected);
   }
 
+  bool _isCapturableMediaUrl(String raw) {
+    final uri = Uri.tryParse(raw);
+    if (uri == null || !{'https', 'http'}.contains(uri.scheme) || uri.host.isEmpty) return false;
+    final path = uri.path.toLowerCase();
+    final lower = raw.toLowerCase();
+    return path.endsWith('.m3u8') || path.endsWith('.mp4') ||
+        path.endsWith('.m4v') || path.endsWith('.webm') ||
+        lower.contains('.m3u8?') || lower.contains('.mp4?') ||
+        lower.contains('.m4v?') || lower.contains('.webm?');
+  }
+
+  Future<void> _captureWebMedia(String rawUrl, StreamChoice embedChoice) async {
+    final url = rawUrl.trim();
+    if (!mounted || active?.url != embedChoice.url ||
+        active?.isDirect == true || _nativeHandoffInProgress ||
+        !_isCapturableMediaUrl(url) || !_capturedMediaUrls.add(url)) return;
+
+    final hls = AniApi.isHlsUrl(url);
+    final captured = StreamChoice(
+      title: '${embedChoice.title} · Native ${hls ? 'HLS' : 'MP4'}',
+      url: url,
+      source: 'WebView capture',
+      type: hls ? 'hls' : 'direct',
+      language: embedChoice.language,
+    );
+    _nativeHandoffInProgress = true;
+    _capturedFromEmbed = embedChoice;
+    if (mounted) {
+      setState(() {
+        streams = [
+          ...streams.where((item) => item.url != url),
+          captured,
+          embedChoice,
+        ];
+      });
+    }
+    await _selectStream(captured, userInitiated: false);
+    if (mounted) _nativeHandoffInProgress = false;
+  }
+
   Widget _playerSurface({required bool isFullscreen}) {
     final choice = active;
     if (choice == null) {
@@ -1237,6 +1262,12 @@ class _WatchScreenState extends State<WatchScreen> {
             'Mozilla/5.0 (Linux; Android 13; Pixel 7 Pro) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36',
       ),
       onWebViewCreated: (web) => webController = web,
+      onLoadResource: (web, resource) {
+        final resourceUrl = resource.url?.toString() ?? '';
+        if (resourceUrl.isNotEmpty) {
+          unawaited(_captureWebMedia(resourceUrl, choice));
+        }
+      },
       onLoadStart: (web, url) {
         if (mounted) setState(() => webLoading = true);
       },
