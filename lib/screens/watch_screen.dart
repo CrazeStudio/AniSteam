@@ -258,10 +258,14 @@ class _WatchScreenState extends State<WatchScreen> {
       await _selectStream(preferred);
     } catch (e) {
       if (mounted) {
+        final detail = e.toString().replaceFirst('Exception: ', '').trim();
         setState(() {
           loadingStreams = false;
           loadingPlayer = false;
-          errorMessage = 'AniSteam could not find a playable server for this episode. Try refreshing the server list.';
+          webLoading = false;
+          errorMessage = detail.isEmpty
+              ? 'Server discovery failed. Refresh the server list and try again.'
+              : 'Server discovery failed: $detail';
         });
       }
     }
