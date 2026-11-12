@@ -448,8 +448,8 @@ class AniApi {
       final value = rawValue?.toString().trim() ?? '';
       if (name.isEmpty || value.isEmpty ||
           !RegExp(r'^[A-Za-z0-9-]+$').hasMatch(name) ||
-          RegExp(r'[\\r\\n]').hasMatch(name) ||
-          RegExp(r'[\\r\\n]').hasMatch(value)) {
+          name.codeUnits.any((unit) => unit == 10 || unit == 13) ||
+          value.codeUnits.any((unit) => unit == 10 || unit == 13)) {
         return;
       }
       final lower = name.toLowerCase();
@@ -471,7 +471,8 @@ class AniApi {
     if (cookie.toLowerCase().startsWith('cookie:')) {
       cookie = cookie.substring(7).trim();
     }
-    if (cookie.isNotEmpty && !RegExp(r'[\\r\\n]').hasMatch(cookie)) {
+    if (cookie.isNotEmpty &&
+        !cookie.codeUnits.any((unit) => unit == 10 || unit == 13)) {
       String? existingKey;
       for (final key in result.keys) {
         if (key.toLowerCase() == 'cookie') {
