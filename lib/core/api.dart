@@ -246,11 +246,21 @@ class AniApi {
         lower.contains('/hls/') || lower.contains('format=m3u8');
   }
 
+  static bool isDashUrl(String url) {
+    final uri = Uri.tryParse(url);
+    final path = uri?.path.toLowerCase() ?? '';
+    final lower = url.toLowerCase();
+    return path.endsWith('.mpd') || lower.contains('.mpd?') ||
+        lower.contains('format=mpd') || lower.contains('format=dash');
+  }
+
   static bool isDirectUrl(String url) {
     final lower = url.toLowerCase();
     final clean = lower.split('?').first.split('#').first;
-    return clean.endsWith('.mp4') || clean.endsWith('.m3u8') || clean.endsWith('.webm') ||
-        clean.endsWith('.mkv') || lower.contains('.m3u8?') || lower.contains('.mp4?') || lower.contains('/hls/');
+    return clean.endsWith('.mp4') || clean.endsWith('.m3u8') ||
+        clean.endsWith('.mpd') || clean.endsWith('.webm') || clean.endsWith('.mkv') ||
+        lower.contains('.m3u8?') || lower.contains('.mp4?') ||
+        lower.contains('.mpd?') || lower.contains('/hls/');
   }
 
 
@@ -356,8 +366,17 @@ class AniApi {
         title: serverName,
         url: parsedEmbed.toString(),
         source: 'HiAnime',
-        type: sourceType == 'hls' || sourceType.contains('mpegurl') || isHlsUrl(embed) ? 'hls' : (sourceType == 'direct' || isDirectUrl(embed) ? 'direct' : 'embed'),
+        type: isDashUrl(embed) || sourceType.contains('dash')
+            ? 'dash'
+            : (sourceType == 'hls' || sourceType.contains('mpegurl') || isHlsUrl(embed)
+                ? 'hls'
+                : (sourceType == 'direct' || isDirectUrl(embed) ? 'direct' : 'embed')),
         language: (server['category'] ?? server['language'] ?? 'Default').toString(),
+        headers: _mergeStreamHeaders(
+          const {},
+          server['headers'] ?? server['requestHeaders'],
+          server['cookie'],
+        ),
       ));
     }
 
@@ -389,6 +408,7 @@ class AniApi {
             type: 'abyss',
             language: choice.language,
             abyssSource: quality,
+            headers: choice.headers,
           ));
         }
       } catch (error) {
@@ -400,6 +420,76 @@ class AniApi {
     }
     return expanded;
   }
+
+  static Map<String, String> _mergeStreamHeaders(
+    Map<String, String> inherited,
+    dynamic rawHeaders,
+    dynamic rawCookie,
+  ) {
+    final result = <String, String>{};
+    const blockedHeaders = {
+      'host', 'content-length', 'connection', 'accept-encoding',
+      'transfer-encoding', 'upgrade', 'proxy-authorization',
+      'proxy-authenticate', 'proxy-connection', 'keep-alive',
+      'te', 'trailer', 'set-cookie',
+    };
+    const canonicalNames = {
+      'user-agent': 'User-Agent',
+      'referer': 'Referer',
+      'origin': 'Origin',
+      'cookie': 'Cookie',
+      'accept': 'Accept',
+      'accept-language': 'Accept-Language',
+      'authorization': 'Authorization',
+    };
+
+    void putHeader(String rawName, dynamic rawValue) {
+      final name = rawName.trim();
+      final value = rawValue?.toString().trim() ?? '';
+      if (name.isEmpty || value.isEmpty ||
+          !RegExp(r'^[A-Za-z0-9-]+$').hasMatch(name) ||
+          name.contains('\\r') || name.contains('\\n') ||
+          value.contains('\\r') || value.contains('\\n')) {
+        return;
+      }
+      final lower = name.toLowerCase();
+      if (blockedHeaders.contains(lower)) return;
+      result.removeWhere((key, _) => key.toLowerCase() == lower);
+      result[canonicalNames[lower] ?? name] = value;
+    }
+
+    for (final entry in inherited.entries) {
+      putHeader(entry.key, entry.value);
+    }
+    if (rawHeaders is Map) {
+      for (final entry in rawHeaders.entries) {
+        putHeader(entry.key.toString(), entry.value);
+      }
+    }
+
+    var cookie = rawCookie?.toString().trim() ?? '';
+    if (cookie.toLowerCase().startsWith('cookie:')) {
+      cookie = cookie.substring(7).trim();
+    }
+    if (cookie.isNotEmpty && !cookie.contains('\\r') && !cookie.contains('\\n')) {
+      final existingKey = result.keys.where((key) => key.toLowerCase() == 'cookie').firstOrNull;
+      if (existingKey == null || result[existingKey]!.isEmpty) {
+        putHeader('Cookie', cookie);
+      } else {
+        final existing = result[existingKey]!;
+        final present = existing.split(';').map((part) => part.trim()).toSet();
+        final additions = cookie.split(';').map((part) => part.trim())
+            .where((part) => part.isNotEmpty && !present.contains(part)).toList();
+        if (additions.isNotEmpty) putHeader('Cookie', '$existing; ${additions.join('; ')}');
+      }
+    }
+    return result;
+  }
+
+  /// Parse stream payloads while retaining the HTTP headers required by
+  /// authenticated or hotlink-protected media CDNs.
+  static List<StreamChoice> parseStreamPayload(dynamic raw, String fallbackSource) =>
+      _parseStreams(raw, fallbackSource);
 
   static List<StreamChoice> _parseStreams(dynamic raw, String fallbackSource) {
     final out = <StreamChoice>[];
@@ -424,43 +514,60 @@ class AniApi {
       return uri.toString();
     }
 
-    void add(String rawUrl, String title, String type, String language) {
+    void add(
+      String rawUrl,
+      String title,
+      String type,
+      String language,
+      Map<String, String> requestHeaders,
+    ) {
       final url = cleanUrl(rawUrl);
       if (url.isEmpty || !seen.add(url)) return;
       final normalizedType = type.toLowerCase();
+      final dash = isDashUrl(url) || normalizedType.contains('dash') || normalizedType == 'mpd';
+      final hls = normalizedType == 'hls' || normalizedType.contains('mpegurl') || isHlsUrl(url);
       final direct = isDirectUrl(url) || normalizedType == 'direct' ||
           normalizedType == 'mp4' || normalizedType == 'hls' ||
-          normalizedType == 'video' || normalizedType.contains('mpegurl');
+          normalizedType == 'video' || normalizedType.contains('mpegurl') || dash;
       out.add(StreamChoice(
         title: title.trim().isEmpty ? (direct ? 'Direct stream' : 'Web player ${out.length + 1}') : title.trim(),
-        url: url, source: fallbackSource, type: direct ? (normalizedType == 'hls' || normalizedType.contains('mpegurl') || isHlsUrl(url) ? 'hls' : 'direct') : 'embed',
+        url: url,
+        source: fallbackSource,
+        type: direct ? (dash ? 'dash' : (hls ? 'hls' : 'direct')) : 'embed',
         language: language.trim().isEmpty ? 'Default' : language.trim(),
+        headers: requestHeaders,
       ));
     }
 
-    void addFromText(String value, String title, String type, String language) {
+    void addFromText(
+      String value,
+      String title,
+      String type,
+      String language,
+      Map<String, String> requestHeaders,
+    ) {
       final cleaned = cleanUrl(value);
       if (cleaned.isNotEmpty) {
-        add(cleaned, title, type, language);
+        add(cleaned, title, type, language, requestHeaders);
         return;
       }
       // Providers may return iframe HTML or a URL embedded in a JSON string.
       for (final match in urlPattern.allMatches(value)) {
         final candidate = match.group(0) ?? '';
         final trimmed = candidate.replaceFirst(RegExp(r'[),;]+$'), '');
-        add(trimmed, title, type, language);
+        add(trimmed, title, type, language, requestHeaders);
       }
     }
 
     void walk(dynamic node, {String label = 'Server', String typeHint = 'embed',
-        String languageHint = '', int depth = 0}) {
+        String languageHint = '', Map<String, String> requestHeaders = const {}, int depth = 0}) {
       if (depth > 12 || node == null) return;
       if (node is String) {
         final value = node.trim();
         if (value.startsWith('{') || value.startsWith('[')) {
           try {
             walk(jsonDecode(value), label: label, typeHint: typeHint,
-                languageHint: languageHint, depth: depth + 1);
+                languageHint: languageHint, requestHeaders: requestHeaders, depth: depth + 1);
             return;
           } catch (_) {}
         }
@@ -471,7 +578,8 @@ class AniApi {
       if (node is List) {
         for (var i = 0; i < node.length; i++) {
           walk(node[i], label: label == 'Server' ? 'Server ${i + 1}' : label,
-              typeHint: typeHint, languageHint: languageHint, depth: depth + 1);
+              typeHint: typeHint, languageHint: languageHint,
+              requestHeaders: requestHeaders, depth: depth + 1);
         }
         return;
       }
@@ -483,6 +591,11 @@ class AniApi {
             .map((key) => textValue(map[key])).firstWhere((x) => x.isNotEmpty, orElse: () => typeHint);
         final language = ['language', 'category', 'lang']
             .map((key) => textValue(map[key])).firstWhere((x) => x.isNotEmpty, orElse: () => languageHint);
+        final nodeHeaders = _mergeStreamHeaders(
+          requestHeaders,
+          map['headers'] ?? map['requestHeaders'] ?? map['httpHeaders'] ?? map['http_headers'],
+          map['cookie'] ?? map['edgeCacheCookie'] ?? map['edge_cache_cookie'],
+        );
 
         final beforePrimary = out.length;
         for (final entry in map.entries) {
@@ -491,7 +604,7 @@ class AniApi {
           if (urlKeys.contains(key)) {
             final value = textValue(entry.value);
             if (value.isNotEmpty) {
-              addFromText(value, title, key.contains('direct') ? 'direct' : type, language);
+              addFromText(value, title, key.contains('direct') ? 'direct' : type, language, nodeHeaders);
             }
           }
         }
@@ -500,21 +613,29 @@ class AniApi {
         // treating it as a URL caused the parser to skip the real link/embed.
         if (out.length > beforePrimary) return;
 
+        const metadataOnly = {
+          'headers', 'requestheaders', 'request_headers', 'httpheaders', 'http_headers',
+          'cookie', 'edgecachecookie', 'edge_cache_cookie',
+          'size', 'size_mb', 'sizebytes', 'duration', 'durationsec', 'duration_sec',
+          'codec', 'codecname', 'resourceid', 'resource_id', 'resolution',
+          'resolutions', 'quality_value', 'qualityvalue', 'streamid', 'stream_id',
+        };
         for (final entry in map.entries) {
           final key = entry.key.toLowerCase();
-          if (excluded.contains(key) || {'name', 'title', 'label', 'quality', 'language', 'category', 'lang', 'type', 'format', 'mime', 'mime_type'}.contains(key)) continue;
+          if (excluded.contains(key) || metadataOnly.contains(key) ||
+              {'name', 'title', 'label', 'quality', 'language', 'category', 'lang', 'type', 'format', 'mime', 'mime_type'}.contains(key)) continue;
           final child = entry.value;
           final looksLikeStreamContainer = key.contains('stream') || key.contains('player') ||
               key.contains('embed') || key.contains('server') || key.contains('source') ||
               key == 'results' || key == 'players' || key == 'data' || key == 'result';
           if (child is String) {
             if (looksLikeStreamContainer || child.contains('<iframe') || child.contains('http')) {
-              addFromText(child, key.replaceAll('_', ' '), key.contains('direct') ? 'direct' : type, language);
+              addFromText(child, key.replaceAll('_', ' '), key.contains('direct') ? 'direct' : type, language, nodeHeaders);
             }
           } else if (child is List || child is Map) {
             walk(child, label: key.replaceAll('_', ' '),
                 typeHint: key.contains('direct') ? 'direct' : type,
-                languageHint: language, depth: depth + 1);
+                languageHint: language, requestHeaders: nodeHeaders, depth: depth + 1);
           }
         }
       }
@@ -534,6 +655,7 @@ class StreamChoice {
     this.type = 'embed',
     this.language = 'Default',
     this.abyssSource,
+    this.headers = const {},
   });
   final String title;
   final String url;
@@ -541,12 +663,14 @@ class StreamChoice {
   final String type;
   final String language;
   final AbyssVideoSource? abyssSource;
+  final Map<String, String> headers;
   bool get isAbyss => abyssSource != null;
   bool get isHls => type.toLowerCase() == 'hls' || AniApi.isHlsUrl(url);
+  bool get isDash => type.toLowerCase() == 'dash' || type.toLowerCase() == 'mpd' || AniApi.isDashUrl(url);
   String get cacheKey => isAbyss
       ? '$url|${abyssSource!.label}|${abyssSource!.size}|${abyssSource!.resId}|${abyssSource!.subdomain}'
       : url;
-  bool get isDirect => isAbyss || type == 'direct' || type == 'hls' || AniApi.isDirectUrl(url);
+  bool get isDirect => isAbyss || type == 'direct' || type == 'hls' || isDash || AniApi.isDirectUrl(url);
 
   bool get isShortLink {
     final host = Uri.tryParse(url)?.host.toLowerCase() ?? '';
@@ -558,5 +682,5 @@ class StreamChoice {
 
   String get playbackKind => isAbyss
       ? 'AbyssPlayer · native streaming'
-      : (isDirect ? 'Direct video' : (isShortLink ? 'Short-link web player' : 'Embedded web player'));
+      : (isDash ? 'Direct DASH stream' : (isDirect ? 'Direct video' : (isShortLink ? 'Short-link web player' : 'Embedded web player')));
 }
