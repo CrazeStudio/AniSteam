@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 
 // Brand & Core Palettes
-const lime = Color(0xFFB8F35A);
-const limeGlow = Color(0x33B8F35A);
+const lime = Color(0xFF7650F6);
+const limeGlow = Color(0x337650F6);
 const bg = Color(0xFF090B0E);
 const surface = Color(0xFF131722);
 const surfaceHigh = Color(0xFF1B212D);
