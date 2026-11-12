@@ -1684,6 +1684,66 @@ class _WatchScreenState extends State<WatchScreen> {
           ),
         ),
         if (direct) _directControls(isFullscreen: isFullscreen),
+        if (direct && isFullscreen && _hasNext && showControls && !locked)
+          Positioned(
+            right: 18,
+            bottom: 88,
+            child: Material(
+              color: const Color(0xE9100D1B),
+              borderRadius: BorderRadius.circular(18),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(18),
+                onTap: loadingPlayer ? null : () => _playEpisode(currentIndex + 1),
+                child: Container(
+                  width: 218,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: lime.withValues(alpha: .42)),
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 54,
+                        height: 48,
+                        decoration: BoxDecoration(
+                          color: lime.withValues(alpha: .16),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: const Icon(Icons.play_circle_fill_rounded, color: lime, size: 27),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Text(
+                              'UP NEXT',
+                              style: TextStyle(
+                                color: lime,
+                                fontSize: 9,
+                                letterSpacing: 1.2,
+                                fontWeight: FontWeight.w900,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              widget.playlist[currentIndex + 1].title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w800),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Icon(Icons.chevron_right_rounded, color: Colors.white70, size: 18),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
         if (!direct && isFullscreen && showControls && !locked)
           Positioned(
             left: 6,
