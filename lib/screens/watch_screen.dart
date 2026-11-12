@@ -397,21 +397,29 @@ class _WatchScreenState extends State<WatchScreen> {
       }
       final hls = choice.isHls;
       final referer = _capturedFromEmbed?.url;
-      final requestHeaders = referer == null
-          ? const <String, String>{}
-          : <String, String>{
-              'Referer': referer,
-              'User-Agent': 'Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36',
-            };
+      final requestHeaders = <String, String>{...choice.headers};
+      bool hasHeader(String name) =>
+          requestHeaders.keys.any((key) => key.toLowerCase() == name.toLowerCase());
+      // Preserve headers supplied by the API (including Cookie). Only add
+      // embed-page defaults when the stream has not supplied those headers.
+      if (referer != null && !hasHeader('Referer')) {
+        requestHeaders['Referer'] = referer;
+      }
+      if (referer != null && !hasHeader('User-Agent')) {
+        requestHeaders['User-Agent'] =
+            'Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36';
+      }
       final next = VideoPlayerController.networkUrl(
         playbackUri,
-        formatHint: hls ? VideoFormat.hls : null,
+        formatHint: choice.isDash
+            ? VideoFormat.dash
+            : (hls ? VideoFormat.hls : null),
         httpHeaders: requestHeaders,
         videoPlayerOptions: VideoPlayerOptions(mixWithOthers: false),
       );
       controller = next;
       await next.initialize().timeout(const Duration(seconds: 40));
-      if (hls) unawaited(_refreshHlsTracks(next));
+      if (hls || choice.isDash) unawaited(_refreshHlsTracks(next));
       if (!mounted || controller != next || selectionGeneration != _selectionGeneration) {
         await next.dispose();
         return;
@@ -1257,10 +1265,10 @@ class _WatchScreenState extends State<WatchScreen> {
     if (uri == null || !{'https', 'http'}.contains(uri.scheme) || uri.host.isEmpty) return false;
     final path = uri.path.toLowerCase();
     final lower = raw.toLowerCase();
-    return path.endsWith('.m3u8') || path.endsWith('.mp4') ||
-        path.endsWith('.m4v') || path.endsWith('.webm') ||
-        lower.contains('.m3u8?') || lower.contains('.mp4?') ||
-        lower.contains('.m4v?') || lower.contains('.webm?');
+    return path.endsWith('.m3u8') || path.endsWith('.mpd') ||
+        path.endsWith('.mp4') || path.endsWith('.m4v') || path.endsWith('.webm') ||
+        lower.contains('.m3u8?') || lower.contains('.mpd?') ||
+        lower.contains('.mp4?') || lower.contains('.m4v?') || lower.contains('.webm?');
   }
 
   Future<void> _captureWebMedia(String rawUrl, StreamChoice embedChoice) async {
@@ -1270,11 +1278,12 @@ class _WatchScreenState extends State<WatchScreen> {
         !_isCapturableMediaUrl(url) || !_capturedMediaUrls.add(url)) return;
 
     final hls = AniApi.isHlsUrl(url);
+    final dash = AniApi.isDashUrl(url);
     final captured = StreamChoice(
-      title: '${embedChoice.title} · Native ${hls ? 'HLS' : 'MP4'}',
+      title: '${embedChoice.title} · Native ${dash ? 'DASH' : (hls ? 'HLS' : 'MP4')}',
       url: url,
       source: 'WebView capture',
-      type: hls ? 'hls' : 'direct',
+      type: dash ? 'dash' : (hls ? 'hls' : 'direct'),
       language: embedChoice.language,
     );
     _nativeHandoffInProgress = true;
