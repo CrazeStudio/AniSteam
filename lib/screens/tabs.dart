@@ -20,11 +20,13 @@ class HomeTab extends StatefulWidget {
     required this.history,
     required this.onOpen,
     required this.onContinue,
+    required this.onSearch,
   });
   final String sourceMode;
   final List<Anime> history;
   final OpenAnime onOpen;
   final ValueChanged<Anime> onContinue;
+  final VoidCallback onSearch;
 
   @override
   State<HomeTab> createState() => _HomeTabState();
@@ -126,6 +128,11 @@ class _HomeTabState extends State<HomeTab> {
         title: const Brand(),
         actions: [
           IconButton(
+            tooltip: 'Search anime',
+            onPressed: widget.onSearch,
+            icon: const Icon(Icons.search_rounded),
+          ),
+          IconButton(
             tooltip: 'Refresh',
             onPressed: _manualRefresh,
             icon: AnimatedRotation(
@@ -167,12 +174,10 @@ class _HomeTabState extends State<HomeTab> {
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
-              child: items.isNotEmpty
-                  ? _FeaturedSpotlightHero(
-                      anime: items.first,
-                      onTap: () => widget.onOpen(items.first, 'hero:${items.first.url}'),
-                    )
-                  : _BrandHero(sourceMode: widget.sourceMode),
+              child: _FeaturedSpotlightHero(
+                anime: items.first,
+                onTap: () => widget.onOpen(items.first, 'hero:${items.first.url}'),
+              ),
             ),
           ),
           if (widget.history.isNotEmpty)
@@ -181,46 +186,63 @@ class _HomeTabState extends State<HomeTab> {
             ),
           SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-              child: _CategoryFilterBar(
-                selected: _selectedCategory,
-                onSelected: (cat) => setState(() => _selectedCategory = cat),
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+              child: SectionTitle('Trending Now', icon: Icons.local_fire_department_rounded),
+            ),
+          ),
+          SliverToBoxAdapter(
+            child: SizedBox(
+              height: 218,
+              child: ListView.separated(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                scrollDirection: Axis.horizontal,
+                physics: const BouncingScrollPhysics(),
+                itemCount: filteredItems.length,
+                separatorBuilder: (_, __) => const SizedBox(width: 12),
+                itemBuilder: (context, index) {
+                  final anime = filteredItems[index];
+                  final tag = 'trending:${anime.url}';
+                  return SizedBox(
+                    width: 132,
+                    child: AnimeCard(
+                      anime: anime,
+                      heroTag: tag,
+                      onTap: () => widget.onOpen(anime, tag),
+                    ),
+                  );
+                },
               ),
             ),
           ),
           SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
+              padding: const EdgeInsets.fromLTRB(16, 24, 16, 12),
               child: SectionTitle(
                 'Explore catalogue',
                 icon: Icons.auto_awesome_rounded,
-                trailing: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: surfaceHigh,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: hairline),
-                  ),
-                  child: Text(
-                    '${filteredItems.length}',
-                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: mutedLight),
-                  ),
+                trailing: Text(
+                  '${filteredItems.length} titles',
+                  style: const TextStyle(color: muted, fontSize: 11, fontWeight: FontWeight.w700),
                 ),
               ),
             ),
           ),
           SliverPadding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 100),
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 110),
             sliver: SliverGrid(
               delegate: SliverChildBuilderDelegate(
                 (context, i) {
-                  final a = filteredItems[i];
-                  final tag = 'home:${a.url}';
+                  final anime = filteredItems[i];
+                  final tag = 'home:${anime.url}';
                   return FadeSlideIn(
                     key: ValueKey(tag),
-                    delay: Motion.stagger(i < 8 ? i : i % 2, step: 50),
-                    duration: const Duration(milliseconds: 480),
-                    child: AnimeCard(anime: a, heroTag: tag, onTap: () => widget.onOpen(a, tag)),
+                    delay: Motion.stagger(i < 8 ? i : i % 2, step: 45),
+                    duration: const Duration(milliseconds: 420),
+                    child: AnimeCard(
+                      anime: anime,
+                      heroTag: tag,
+                      onTap: () => widget.onOpen(anime, tag),
+                    ),
                   );
                 },
                 childCount: filteredItems.length,
