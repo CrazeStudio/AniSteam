@@ -448,8 +448,8 @@ class AniApi {
       final value = rawValue?.toString().trim() ?? '';
       if (name.isEmpty || value.isEmpty ||
           !RegExp(r'^[A-Za-z0-9-]+$').hasMatch(name) ||
-          name.contains('\\r') || name.contains('\\n') ||
-          value.contains('\\r') || value.contains('\\n')) {
+          RegExp(r'[\\r\\n]').hasMatch(name) ||
+          RegExp(r'[\\r\\n]').hasMatch(value)) {
         return;
       }
       final lower = name.toLowerCase();
@@ -471,8 +471,14 @@ class AniApi {
     if (cookie.toLowerCase().startsWith('cookie:')) {
       cookie = cookie.substring(7).trim();
     }
-    if (cookie.isNotEmpty && !cookie.contains('\\r') && !cookie.contains('\\n')) {
-      final existingKey = result.keys.where((key) => key.toLowerCase() == 'cookie').firstOrNull;
+    if (cookie.isNotEmpty && !RegExp(r'[\\r\\n]').hasMatch(cookie)) {
+      String? existingKey;
+      for (final key in result.keys) {
+        if (key.toLowerCase() == 'cookie') {
+          existingKey = key;
+          break;
+        }
+      }
       if (existingKey == null || result[existingKey]!.isEmpty) {
         putHeader('Cookie', cookie);
       } else {
@@ -571,7 +577,7 @@ class AniApi {
             return;
           } catch (_) {}
         }
-        addFromText(value, label, typeHint, languageHint);
+        addFromText(value, label, typeHint, languageHint, requestHeaders);
         return;
       }
       if (node is num) return;
