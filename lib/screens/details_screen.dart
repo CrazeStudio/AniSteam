@@ -237,15 +237,15 @@ class _DetailsScreenState extends State<DetailsScreen> {
     final tag = widget.heroTag ?? 'poster:${widget.anime.url}';
     return SliverAppBar(
       pinned: true,
-      expandedHeight: _expandedHeight,
+      expandedHeight: 390,
       backgroundColor: bg,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       leading: Padding(
-        padding: const EdgeInsets.all(8.0),
-        child: Container(
+        padding: const EdgeInsets.all(8),
+        child: DecoratedBox(
           decoration: BoxDecoration(
-            color: const Color(0x990E1118),
+            color: const Color(0x990B0A13),
             shape: BoxShape.circle,
             border: Border.all(color: hairlineLight),
           ),
@@ -256,127 +256,118 @@ class _DetailsScreenState extends State<DetailsScreen> {
           ),
         ),
       ),
-      flexibleSpace: LayoutBuilder(builder: (context, c) {
-        final t = ((c.maxHeight - (top + kToolbarHeight)) / (_expandedHeight - kToolbarHeight))
-            .clamp(0.0, 1.0)
-            .toDouble();
-        return Stack(fit: StackFit.expand, children: [
-          Positioned.fill(
-            child: Transform.scale(
-              scale: 1.08 + 0.06 * t,
-              child: ImageFiltered(
-                imageFilter: ui.ImageFilter.blur(sigmaX: 18, sigmaY: 18, tileMode: TileMode.clamp),
-                child: PosterImage(url: widget.anime.image, cacheWidth: 360),
-              ),
-            ),
-          ),
-          Positioned.fill(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    const Color(0xCC090B0E),
-                    const Color(0x88090B0E),
-                    bg,
-                    bg,
-                  ],
-                  stops: const [0, .32, .76, 1],
+      flexibleSpace: LayoutBuilder(
+        builder: (context, constraints) {
+          final t = ((constraints.maxHeight - (top + kToolbarHeight)) /
+                  (390 - kToolbarHeight))
+              .clamp(0.0, 1.0)
+              .toDouble();
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              Hero(
+                tag: tag,
+                child: PosterImage(
+                  url: widget.anime.image,
+                  fit: BoxFit.cover,
+                  cacheWidth: 900,
                 ),
               ),
-            ),
-          ),
-          Positioned(
-            left: 56,
-            right: 16,
-            top: top,
-            height: kToolbarHeight,
-            child: IgnorePointer(
-              child: Opacity(
-                opacity: ((1 - t) * 1.6 - .6).clamp(0.0, 1.0).toDouble(),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    widget.anime.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
+              const DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Color(0x55080612),
+                      Color(0x66100A27),
+                      Color(0xE6090712),
+                      bg,
+                    ],
+                    stops: [0, .38, .78, 1],
                   ),
                 ),
               ),
-            ),
-          ),
-          Positioned(
-            left: 18,
-            right: 18,
-            bottom: 18,
-            child: Opacity(
-              opacity: Curves.easeOut.transform(t).clamp(0.0, 1.0).toDouble(),
-              child: Transform.translate(
-                offset: Offset(0, (1 - t) * 24),
-                child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                  SizedBox(
-                    width: 114,
-                    height: 172,
-                    child: Hero(
-                      tag: tag,
-                      child: Container(
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(18),
-                          border: Border.all(color: hairlineLight),
-                          boxShadow: const [
-                            BoxShadow(color: Color(0x99000000), blurRadius: 24, offset: Offset(0, 10)),
-                          ],
+              Positioned(
+                left: 20,
+                right: 20,
+                bottom: 22,
+                child: Opacity(
+                  opacity: Curves.easeOut.transform(t),
+                  child: Transform.translate(
+                    offset: Offset(0, (1 - t) * 22),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                          decoration: BoxDecoration(
+                            color: lime.withValues(alpha: .18),
+                            borderRadius: BorderRadius.circular(30),
+                            border: Border.all(color: lime.withValues(alpha: .45)),
+                          ),
+                          child: Text(
+                            widget.anime.source.toUpperCase(),
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 1.1,
+                            ),
+                          ),
                         ),
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(18),
-                          child: PosterImage(url: widget.anime.image, cacheWidth: 372),
+                        const SizedBox(height: 12),
+                        Text(
+                          widget.anime.title,
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 29,
+                            height: 1.08,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: -.6,
+                          ),
                         ),
+                        const SizedBox(height: 8),
+                        const Text(
+                          'ANIME SERIES  ·  AVAILABLE EPISODES',
+                          style: TextStyle(
+                            color: mutedLight,
+                            fontSize: 10,
+                            letterSpacing: 1.15,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              Positioned(
+                left: 58,
+                right: 18,
+                top: top,
+                height: kToolbarHeight,
+                child: IgnorePointer(
+                  child: Opacity(
+                    opacity: ((1 - t) * 1.6 - .6).clamp(0.0, 1.0),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        widget.anime.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900),
                       ),
                     ),
                   ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4.5),
-                        decoration: BoxDecoration(
-                          color: const Color(0xCC0E1118),
-                          borderRadius: BorderRadius.circular(20),
-                          border: Border.all(color: sourceColor.withValues(alpha: .4)),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Container(
-                              width: 6,
-                              height: 6,
-                              decoration: BoxDecoration(color: sourceColor, shape: BoxShape.circle),
-                            ),
-                            const SizedBox(width: 5),
-                            Text(
-                              widget.anime.source.toUpperCase(),
-                              style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 1.0),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      Text(
-                        widget.anime.title,
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w900, height: 1.15, letterSpacing: -0.3),
-                      ),
-                    ]),
-                  ),
-                ]),
+                ),
               ),
-            ),
-          ),
-        ]);
-      }),
+            ],
+          );
+        },
+      ),
     );
   }
 }
