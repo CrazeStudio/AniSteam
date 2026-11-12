@@ -174,6 +174,7 @@ class _AppShellState extends State<AppShell> {
         history: _history,
         onOpen: _openAnime,
         onContinue: _recordWatchAndOpen,
+        onSearch: () => setState(() => _tab = 1),
       ),
       SearchTab(sourceMode: _sourceMode, onOpen: _openAnime),
       HistoryTab(
