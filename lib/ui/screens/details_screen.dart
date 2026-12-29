@@ -37,8 +37,6 @@ class _DetailsScreenState extends State<DetailsScreen> {
       final details = await widget.repository.getDetails(item: widget.initialItem);
       if (!mounted) return;
       setState(() { _details = details; _loading = false; });
-
-      // Prefetch first HiAnime episode servers matching AniSteam-2 behavior.
       if (!widget.initialItem.isAnimeSalt && details.episodes.isNotEmpty) {
         widget.serverRepository.getServers(anime: details.anime, episode: details.episodes.first).ignore();
       }
@@ -72,8 +70,9 @@ class _DetailsScreenState extends State<DetailsScreen> {
       body: CustomScrollView(
         slivers: [
           SliverAppBar(
-            expandedHeight: 300,
+            expandedHeight: 330,
             pinned: true,
+            backgroundColor: AppTheme.bg,
             flexibleSpace: FlexibleSpaceBar(
               background: Stack(
                 fit: StackFit.expand,
@@ -84,94 +83,144 @@ class _DetailsScreenState extends State<DetailsScreen> {
                     Container(color: AppTheme.surfaceHigh),
                   const DecoratedBox(
                     decoration: BoxDecoration(
-                      gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, stops: [0.35, 1.0], colors: [Colors.transparent, AppTheme.bg]),
+                      gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, stops: [0.15, 1.0], colors: [Color(0x55060608), AppTheme.bg]),
+                    ),
+                  ),
+                  Positioned(
+                    left: 16,
+                    right: 16,
+                    bottom: 14,
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Container(
+                          width: 96,
+                          height: 140,
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: Colors.white.withValues(alpha: 0.2), width: 1),
+                          ),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(14),
+                            child: CachedNetworkImage(imageUrl: anime.posterUrl, fit: BoxFit.cover, errorWidget: (_, __, ___) => Container(color: AppTheme.surfaceHigh)),
+                          ),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (anime.rating != null)
+                                Container(
+                                  margin: const EdgeInsets.only(bottom: 6),
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                  decoration: BoxDecoration(color: AppTheme.accent.withValues(alpha: 0.2), borderRadius: BorderRadius.circular(999)),
+                                  child: Text('★ ${anime.rating}', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: AppTheme.accent)),
+                                ),
+                              Text(
+                                anime.title.isNotEmpty ? anime.title : widget.initialItem.title,
+                                maxLines: 3,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, height: 1.1, letterSpacing: -0.5),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ],
               ),
             ),
-            actions: [
-              ListenableBuilder(
-                listenable: widget.library,
-                builder: (_, __) {
-                  final status = widget.library.statusFor(widget.initialItem.id);
-                  return PopupMenuButton<String>(
-                    color: AppTheme.surfaceHigh,
-                    icon: Icon(status != null ? Icons.bookmark_rounded : Icons.bookmark_outline_rounded, color: status != null ? AppTheme.accent : Colors.white),
-                    onSelected: (val) {
-                      if (val == 'remove') {
-                        widget.library.removeFromWatchlist(widget.initialItem.id);
-                      } else {
-                        widget.library.setWatchStatus(widget.initialItem, WatchStatus.fromId(val));
-                      }
-                    },
-                    itemBuilder: (_) => [
-                      for (final st in WatchStatus.values)
-                        PopupMenuItem<String>(
-                          value: st.id,
-                          child: Row(children: [
-                            Icon(status == st ? Icons.check_circle_rounded : Icons.circle_outlined, size: 17, color: status == st ? AppTheme.accent : AppTheme.textSecondary),
-                            const SizedBox(width: 8),
-                            Text(st.label),
-                          ]),
-                        ),
-                      if (status != null)
-                        const PopupMenuItem<String>(
-                          value: 'remove',
-                          child: Text('Remove from My List', style: TextStyle(color: AppTheme.danger)),
-                        ),
-                    ],
-                  );
-                },
-              ),
-            ],
           ),
           SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 40),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(anime.title.isNotEmpty ? anime.title : widget.initialItem.title, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800, height: 1.15)),
-                  const SizedBox(height: 10),
                   Wrap(spacing: 8, runSpacing: 8, children: [
                     if (anime.type != null) _metaChip(anime.type!),
                     if (anime.status != null) _metaChip(anime.status!),
                     if (anime.year != null) _metaChip(anime.year!),
-                    if (anime.rating != null) _metaChip('★ ${anime.rating!}'),
                     _metaChip(anime.provider.label),
                   ]),
                   const SizedBox(height: 16),
                   SizedBox(
                     width: double.infinity,
-                    child: FilledButton.icon(
-                      style: FilledButton.styleFrom(backgroundColor: AppTheme.primary, padding: const EdgeInsets.symmetric(vertical: 14), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
-                      onPressed: episodes.isEmpty
-                          ? null
-                          : () {
-                              final resumeIdx = progress == null ? 0 : episodes.indexWhere((e) => e.id == progress.episodeId).clamp(0, episodes.length - 1);
-                              _playEpisode(resumeIdx);
-                            },
-                      icon: const Icon(Icons.play_arrow_rounded),
-                      label: Text(progress != null ? 'Resume EP ${progress.episodeNumber}' : 'Watch Episode 1'),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(gradient: AppTheme.primaryGradient, borderRadius: BorderRadius.circular(16)),
+                      child: ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.transparent,
+                          shadowColor: Colors.transparent,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 15),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                        ),
+                        onPressed: episodes.isEmpty
+                            ? null
+                            : () {
+                                final resumeIdx = progress == null ? 0 : episodes.indexWhere((e) => e.id == progress.episodeId).clamp(0, episodes.length - 1);
+                                _playEpisode(resumeIdx);
+                              },
+                        icon: const Icon(Icons.play_arrow_rounded, size: 24),
+                        label: Text(progress != null ? 'Resume Episode ${progress.episodeNumber}' : 'Start Watching', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+                      ),
                     ),
+                  ),
+                  const SizedBox(height: 14),
+                  ListenableBuilder(
+                    listenable: widget.library,
+                    builder: (_, __) {
+                      final status = widget.library.statusFor(widget.initialItem.id);
+                      return SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: WatchStatus.values.map((st) {
+                            final active = status == st;
+                            return Padding(
+                              padding: const EdgeInsets.only(right: 8),
+                              child: ChoiceChip(
+                                label: Text(st.label),
+                                selected: active,
+                                onSelected: (_) {
+                                  if (active) {
+                                    widget.library.removeFromWatchlist(widget.initialItem.id);
+                                  } else {
+                                    widget.library.setWatchStatus(widget.initialItem, st);
+                                  }
+                                },
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                      );
+                    },
                   ),
                   if (anime.synopsis != null && anime.synopsis!.isNotEmpty) ...[
                     const SizedBox(height: 18),
                     GestureDetector(
                       onTap: () => setState(() => _expandedSynopsis = !_expandedSynopsis),
-                      child: Text(anime.synopsis!, maxLines: _expandedSynopsis ? 40 : 4, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppTheme.textSecondary, height: 1.45, fontSize: 13.5)),
+                      child: Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(color: AppTheme.surface, borderRadius: BorderRadius.circular(16), border: Border.all(color: AppTheme.border, width: 0.7)),
+                        child: Text(anime.synopsis!, maxLines: _expandedSynopsis ? 40 : 4, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppTheme.textSecondary, height: 1.5, fontSize: 13.5)),
+                      ),
                     ),
                   ],
-                  const SizedBox(height: 22),
+                  const SizedBox(height: 24),
                   Row(children: [
-                    const Text('Episodes', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+                    const SizedBox(width: 4, height: 18, child: DecoratedBox(decoration: BoxDecoration(color: AppTheme.primary, borderRadius: BorderRadius.all(Radius.circular(4))))),
+                    const SizedBox(width: 8),
+                    const Text('Episodes', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
                     const Spacer(),
-                    if (episodes.isNotEmpty) Text('${episodes.length} total', style: const TextStyle(color: AppTheme.textSecondary, fontSize: 12.5)),
+                    if (episodes.isNotEmpty) Text('${episodes.length} total', style: const TextStyle(color: AppTheme.textSecondary, fontSize: 12.5, fontWeight: FontWeight.w600)),
                   ]),
                   const SizedBox(height: 12),
                   if (_loading)
-                    const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator(color: AppTheme.accent)))
+                    const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator(color: AppTheme.primary)))
                   else if (_error != null)
                     Column(children: [Text(_error!, style: const TextStyle(color: AppTheme.danger)), const SizedBox(height: 8), FilledButton(onPressed: _loadDetails, child: const Text('Retry'))])
                   else if (episodes.isEmpty)
@@ -185,17 +234,18 @@ class _DetailsScreenState extends State<DetailsScreen> {
                         final isCurrent = progress?.episodeId == ep.id;
                         return InkWell(
                           onTap: () => _playEpisode(i),
-                          borderRadius: BorderRadius.circular(10),
+                          borderRadius: BorderRadius.circular(12),
                           child: Container(
-                            width: 58,
-                            height: 44,
+                            width: 60,
+                            height: 46,
                             alignment: Alignment.center,
                             decoration: BoxDecoration(
-                              color: isCurrent ? AppTheme.primary : AppTheme.surfaceHigh,
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(color: isCurrent ? AppTheme.accent : AppTheme.border, width: 0.8),
+                              gradient: isCurrent ? AppTheme.primaryGradient : null,
+                              color: isCurrent ? null : AppTheme.surfaceHigh,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: isCurrent ? Colors.transparent : AppTheme.border, width: 0.8),
                             ),
-                            child: Text('${ep.number}', style: const TextStyle(fontWeight: FontWeight.w700, color: AppTheme.textPrimary)),
+                            child: Text('${ep.number}', style: const TextStyle(fontWeight: FontWeight.w800, color: AppTheme.textPrimary)),
                           ),
                         );
                       }),
@@ -211,7 +261,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
 
   Widget _metaChip(String label) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-        decoration: BoxDecoration(color: AppTheme.surfaceHigh, borderRadius: BorderRadius.circular(999), border: Border.all(color: AppTheme.border)),
-        child: Text(label, style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary, fontWeight: FontWeight.w600)),
+        decoration: BoxDecoration(color: AppTheme.surfaceHigh, borderRadius: BorderRadius.circular(999), border: Border.all(color: AppTheme.border, width: 0.7)),
+        child: Text(label, style: const TextStyle(fontSize: 11.5, color: AppTheme.textSecondary, fontWeight: FontWeight.w700)),
       );
 }

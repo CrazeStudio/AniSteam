@@ -1,3 +1,4 @@
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import '../../core/repo/anisteam_repository.dart';
 import '../../core/repo/library_store.dart';
@@ -37,8 +38,7 @@ class _MainShellState extends State<MainShell> {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final useRail = constraints.maxWidth >= 600;
-        if (useRail) {
+        if (constraints.maxWidth >= 600) {
           return Scaffold(
             body: Row(
               children: [
@@ -47,12 +47,12 @@ class _MainShellState extends State<MainShell> {
                   selectedIndex: _index,
                   onDestinationSelected: (i) => setState(() => _index = i),
                   labelType: NavigationRailLabelType.all,
-                  indicatorColor: AppTheme.primary.withValues(alpha: 0.25),
+                  indicatorColor: AppTheme.primary.withValues(alpha: 0.22),
                   destinations: const [
-                    NavigationRailDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home_rounded, color: AppTheme.accent), label: Text('Home')),
-                    NavigationRailDestination(icon: Icon(Icons.explore_outlined), selectedIcon: Icon(Icons.explore_rounded, color: AppTheme.accent), label: Text('Browse')),
-                    NavigationRailDestination(icon: Icon(Icons.bookmarks_outlined), selectedIcon: Icon(Icons.bookmarks_rounded, color: AppTheme.accent), label: Text('My List')),
-                    NavigationRailDestination(icon: Icon(Icons.settings_outlined), selectedIcon: Icon(Icons.settings_rounded, color: AppTheme.accent), label: Text('Settings')),
+                    NavigationRailDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home_rounded, color: AppTheme.primary), label: Text('Home')),
+                    NavigationRailDestination(icon: Icon(Icons.explore_outlined), selectedIcon: Icon(Icons.explore_rounded, color: AppTheme.primary), label: Text('Browse')),
+                    NavigationRailDestination(icon: Icon(Icons.bookmarks_outlined), selectedIcon: Icon(Icons.bookmarks_rounded, color: AppTheme.primary), label: Text('My List')),
+                    NavigationRailDestination(icon: Icon(Icons.tune_outlined), selectedIcon: Icon(Icons.tune_rounded, color: AppTheme.primary), label: Text('Settings')),
                   ],
                 ),
                 const VerticalDivider(width: 1, color: AppTheme.border),
@@ -66,22 +66,29 @@ class _MainShellState extends State<MainShell> {
           extendBody: true,
           body: IndexedStack(index: _index, children: pages),
           bottomNavigationBar: SafeArea(
-            minimum: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-            child: Container(
-              height: 64,
-              decoration: BoxDecoration(
-                color: AppTheme.surface.withValues(alpha: 0.94),
-                borderRadius: BorderRadius.circular(22),
-                border: Border.all(color: AppTheme.border, width: 0.9),
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceAround,
-                children: [
-                  _navItem(0, Icons.home_rounded, Icons.home_outlined, 'Home'),
-                  _navItem(1, Icons.explore_rounded, Icons.explore_outlined, 'Browse'),
-                  _navItem(2, Icons.bookmarks_rounded, Icons.bookmarks_outlined, 'My List'),
-                  _navItem(3, Icons.settings_rounded, Icons.settings_outlined, 'Settings'),
-                ],
+            minimum: const EdgeInsets.fromLTRB(18, 0, 18, 14),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(26),
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                child: Container(
+                  height: 66,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  decoration: BoxDecoration(
+                    color: AppTheme.surfaceGlass,
+                    borderRadius: BorderRadius.circular(26),
+                    border: Border.all(color: Colors.white.withValues(alpha: 0.1), width: 0.8),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceAround,
+                    children: [
+                      _dockItem(0, Icons.home_rounded, Icons.home_outlined, 'Home'),
+                      _dockItem(1, Icons.explore_rounded, Icons.explore_outlined, 'Browse'),
+                      _dockItem(2, Icons.bookmarks_rounded, Icons.bookmarks_outlined, 'My List'),
+                      _dockItem(3, Icons.tune_rounded, Icons.tune_outlined, 'Settings'),
+                    ],
+                  ),
+                ),
               ),
             ),
           ),
@@ -90,19 +97,38 @@ class _MainShellState extends State<MainShell> {
     );
   }
 
-  Widget _navItem(int i, IconData activeIcon, IconData icon, String label) {
+  Widget _dockItem(int i, IconData activeIcon, IconData icon, String label) {
     final active = _index == i;
     return InkWell(
       onTap: () => setState(() => _index = i),
-      borderRadius: BorderRadius.circular(14),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-        child: Column(
+      borderRadius: BorderRadius.circular(18),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+        padding: EdgeInsets.symmetric(horizontal: active ? 16 : 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: active ? AppTheme.primary.withValues(alpha: 0.18) : Colors.transparent,
+          borderRadius: BorderRadius.circular(18),
+        ),
+        child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(active ? activeIcon : icon, color: active ? AppTheme.accent : AppTheme.textSecondary, size: 22),
-            const SizedBox(height: 2),
-            Text(label, style: TextStyle(fontSize: 11, fontWeight: active ? FontWeight.w700 : FontWeight.w500, color: active ? AppTheme.textPrimary : AppTheme.textSecondary)),
+            Icon(
+              active ? activeIcon : icon,
+              color: active ? AppTheme.primary : AppTheme.textSecondary,
+              size: 22,
+            ),
+            if (active) ...[
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: AppTheme.textPrimary,
+                ),
+              ),
+            ],
           ],
         ),
       ),

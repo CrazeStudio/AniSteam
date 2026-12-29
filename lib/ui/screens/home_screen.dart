@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import '../../core/config/api_config.dart';
@@ -24,7 +25,9 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   final PageController _heroController = PageController();
+  Timer? _heroTimer;
   int _heroIndex = 0;
+  int _heroCount = 0;
   int _generation = 0;
   AnimeProvider? _lastProvider;
 
@@ -38,10 +41,16 @@ class _HomeScreenState extends State<HomeScreen> {
     _lastProvider = widget.library.provider;
     widget.library.addListener(_onLibraryChanged);
     _loadAllShelves();
+    _heroTimer = Timer.periodic(const Duration(seconds: 6), (_) {
+      if (!mounted || _heroCount <= 1 || !_heroController.hasClients) return;
+      final next = (_heroIndex + 1) % _heroCount;
+      _heroController.animateToPage(next, duration: const Duration(milliseconds: 520), curve: Curves.easeOutCubic);
+    });
   }
 
   @override
   void dispose() {
+    _heroTimer?.cancel();
     _heroController.dispose();
     widget.library.removeListener(_onLibraryChanged);
     super.dispose();
@@ -95,26 +104,28 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget build(BuildContext context) {
     final topItems = _shelves[FeedType.top] ?? const [];
     final latestItems = _shelves[FeedType.latest] ?? const [];
-    final heroPool = (topItems.isNotEmpty ? topItems : latestItems).take(5).toList();
+    final heroPool = (topItems.isNotEmpty ? topItems : latestItems).take(6).toList();
+    _heroCount = heroPool.length;
     final history = widget.library.history;
 
     return RefreshIndicator(
-      color: AppTheme.accent,
+      color: AppTheme.primary,
       backgroundColor: AppTheme.surfaceHigh,
       onRefresh: () => _loadAllShelves(forceRefresh: true),
       child: CustomScrollView(
         slivers: [
           SliverAppBar(
             floating: true,
+            backgroundColor: AppTheme.bg.withValues(alpha: 0.7),
             title: Row(children: [
               Container(
                 width: 30,
                 height: 30,
-                decoration: BoxDecoration(gradient: const LinearGradient(colors: [AppTheme.primary, AppTheme.accent]), borderRadius: BorderRadius.circular(9)),
+                decoration: BoxDecoration(gradient: AppTheme.primaryGradient, borderRadius: BorderRadius.circular(9)),
                 child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 20),
               ),
-              const SizedBox(width: 10),
-              const Text('AniSteam'),
+              const SizedBox(width: 9),
+              const Text('ANISTEAM', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, letterSpacing: 1.4)),
             ]),
             actions: [
               _providerPill(),
@@ -124,38 +135,30 @@ class _HomeScreenState extends State<HomeScreen> {
                   builder: (_) => SearchScreen(repository: widget.repository, serverRepository: widget.serverRepository, library: widget.library),
                 )),
               ),
-              const SizedBox(width: 4),
+              const SizedBox(width: 6),
             ],
           ),
-          if (heroPool.isNotEmpty) SliverToBoxAdapter(child: _heroCarousel(heroPool)),
+          if (heroPool.isNotEmpty) SliverToBoxAdapter(child: _heroShowcase(heroPool)),
           if (history.isNotEmpty) ...[
             const SliverToBoxAdapter(
               child: Padding(
-                padding: EdgeInsets.fromLTRB(16, 18, 16, 10),
-                child: Text('Continue Watching', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: AppTheme.textPrimary)),
-              ),
-            ),
-            SliverToBoxAdapter(
-              child: SizedBox(
-                height: 210,
-                child: ListView.separated(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  scrollDirection: Axis.horizontal,
-                  itemCount: history.length.clamp(0, 12),
-                  separatorBuilder: (_, __) => const SizedBox(width: 12),
-                  itemBuilder: (_, i) {
-                    final p = history[i];
-                    return SizedBox(width: 132, child: AnimeCard(item: p.anime, episodeBadge: 'EP ${p.episodeNumber}', progressRatio: p.ratio, onTap: () => _openDetails(p.anime)));
-                  },
+                padding: EdgeInsets.fromLTRB(16, 20, 16, 10),
+                child: Row(
+                  children: [
+                    SizedBox(width: 4, height: 18, child: DecoratedBox(decoration: BoxDecoration(color: AppTheme.primary, borderRadius: BorderRadius.all(Radius.circular(4))))),
+                    SizedBox(width: 8),
+                    Text('Continue Watching', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, letterSpacing: -0.3)),
+                  ],
                 ),
               ),
             ),
+            SliverToBoxAdapter(child: _continueWatchingShelf(history)),
           ],
           for (final feed in FeedType.values) ...[
             SliverToBoxAdapter(child: _shelfHeader(feed)),
             SliverToBoxAdapter(child: _shelfBody(feed)),
           ],
-          const SliverToBoxAdapter(child: SizedBox(height: 110)),
+          const SliverToBoxAdapter(child: SizedBox(height: 120)),
         ],
       ),
     );
@@ -171,7 +174,7 @@ class _HomeScreenState extends State<HomeScreen> {
           .map((p) => PopupMenuItem<AnimeProvider>(
                 value: p,
                 child: Row(children: [
-                  Icon(p == current ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded, size: 18, color: p == current ? AppTheme.accent : AppTheme.textSecondary),
+                  Icon(p == current ? Icons.check_circle_rounded : Icons.circle_outlined, size: 17, color: p == current ? AppTheme.primary : AppTheme.textSecondary),
                   const SizedBox(width: 8),
                   Text(p.label),
                 ]),
@@ -179,22 +182,28 @@ class _HomeScreenState extends State<HomeScreen> {
           .toList(),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        decoration: BoxDecoration(color: AppTheme.surfaceHigh, borderRadius: BorderRadius.circular(999), border: Border.all(color: AppTheme.border)),
+        decoration: BoxDecoration(
+          color: AppTheme.surfaceHigh,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+        ),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Text(current.label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppTheme.accent)),
-          const Icon(Icons.keyboard_arrow_down_rounded, size: 16, color: AppTheme.textSecondary),
+          Container(width: 6, height: 6, decoration: const BoxDecoration(color: AppTheme.success, shape: BoxShape.circle)),
+          const SizedBox(width: 6),
+          Text(current == AnimeProvider.all ? 'ALL' : current.label.toUpperCase(), style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: AppTheme.textPrimary, letterSpacing: 0.6)),
+          const Icon(Icons.keyboard_arrow_down_rounded, size: 15, color: AppTheme.textSecondary),
         ]),
       ),
     );
   }
 
-  Widget _heroCarousel(List<AnimeItem> items) {
+  Widget _heroShowcase(List<AnimeItem> items) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+      padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
       child: Column(
         children: [
           SizedBox(
-            height: 245,
+            height: 360,
             child: PageView.builder(
               controller: _heroController,
               itemCount: items.length,
@@ -203,45 +212,95 @@ class _HomeScreenState extends State<HomeScreen> {
                 final item = items[i];
                 final saved = widget.library.isSaved(item.id);
                 return ClipRRect(
-                  borderRadius: BorderRadius.circular(20),
+                  borderRadius: BorderRadius.circular(24),
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
-                      CachedNetworkImage(imageUrl: item.bannerUrl ?? item.posterUrl, fit: BoxFit.cover, errorWidget: (_, __, ___) => Container(color: AppTheme.surfaceHigh)),
+                      CachedNetworkImage(
+                        imageUrl: item.bannerUrl ?? item.posterUrl,
+                        fit: BoxFit.cover,
+                        errorWidget: (_, __, ___) => Container(color: AppTheme.surfaceHigh),
+                      ),
                       const DecoratedBox(
                         decoration: BoxDecoration(
-                          gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, stops: [0.2, 1.0], colors: [Color(0x22090A0F), Color(0xF0090A0F)]),
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            stops: [0.0, 0.4, 1.0],
+                            colors: [Color(0x40060608), Color(0x14060608), Color(0xF5060608)],
+                          ),
                         ),
                       ),
                       Positioned(
-                        left: 16,
-                        right: 16,
-                        bottom: 16,
-                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                            decoration: BoxDecoration(color: AppTheme.primary.withValues(alpha: 0.9), borderRadius: BorderRadius.circular(999)),
-                            child: const Text('FEATURED', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 0.8)),
-                          ),
-                          const SizedBox(height: 6),
-                          Text(item.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, height: 1.15)),
-                          const SizedBox(height: 10),
-                          Row(children: [
-                            ElevatedButton.icon(
-                              style: ElevatedButton.styleFrom(backgroundColor: AppTheme.primary, foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
-                              onPressed: () => _openDetails(item),
-                              icon: const Icon(Icons.play_arrow_rounded),
-                              label: const Text('Watch now'),
+                        left: 18,
+                        right: 18,
+                        bottom: 18,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Wrap(
+                              spacing: 6,
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                  decoration: BoxDecoration(gradient: AppTheme.primaryGradient, borderRadius: BorderRadius.circular(999)),
+                                  child: Text('#${i + 1} TRENDING', style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 0.7)),
+                                ),
+                                if (item.rating != null)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                                    decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.65), borderRadius: BorderRadius.circular(999)),
+                                    child: Text('★ ${item.rating}', style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: AppTheme.accent)),
+                                  ),
+                                if (item.year != null)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                                    decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.65), borderRadius: BorderRadius.circular(999)),
+                                    child: Text(item.year!, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: AppTheme.textSecondary)),
+                                  ),
+                              ],
                             ),
-                            const SizedBox(width: 10),
-                            OutlinedButton.icon(
-                              style: OutlinedButton.styleFrom(foregroundColor: saved ? AppTheme.accent : Colors.white, side: BorderSide(color: Colors.white.withValues(alpha: 0.25)), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
-                              onPressed: () => widget.library.toggleWatchlist(item),
-                              icon: Icon(saved ? Icons.bookmark_rounded : Icons.bookmark_outline_rounded, size: 18),
-                              label: Text(saved ? 'Saved' : 'My List'),
+                            const SizedBox(height: 8),
+                            Text(
+                              item.title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 27, fontWeight: FontWeight.w900, height: 1.08, letterSpacing: -0.7),
                             ),
-                          ]),
-                        ]),
+                            const SizedBox(height: 14),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: DecoratedBox(
+                                    decoration: BoxDecoration(gradient: AppTheme.primaryGradient, borderRadius: BorderRadius.circular(14)),
+                                    child: ElevatedButton.icon(
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor: Colors.transparent,
+                                        shadowColor: Colors.transparent,
+                                        foregroundColor: Colors.white,
+                                        padding: const EdgeInsets.symmetric(vertical: 13),
+                                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                                      ),
+                                      onPressed: () => _openDetails(item),
+                                      icon: const Icon(Icons.play_arrow_rounded, size: 22),
+                                      label: const Text('Watch Now', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                IconButton.filledTonal(
+                                  style: IconButton.styleFrom(
+                                    backgroundColor: Colors.white.withValues(alpha: 0.14),
+                                    padding: const EdgeInsets.all(13),
+                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                                  ),
+                                  onPressed: () => widget.library.toggleWatchlist(item),
+                                  icon: Icon(saved ? Icons.bookmark_rounded : Icons.bookmark_add_outlined, color: saved ? AppTheme.primary : Colors.white),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
                       ),
                     ],
                   ),
@@ -256,12 +315,12 @@ class _HomeScreenState extends State<HomeScreen> {
               children: List.generate(
                 items.length,
                 (i) => AnimatedContainer(
-                  duration: const Duration(milliseconds: 220),
+                  duration: const Duration(milliseconds: 240),
                   margin: const EdgeInsets.symmetric(horizontal: 3),
-                  width: _heroIndex == i ? 18 : 6,
-                  height: 6,
+                  width: _heroIndex == i ? 22 : 6,
+                  height: 5,
                   decoration: BoxDecoration(
-                    color: _heroIndex == i ? AppTheme.accent : AppTheme.border,
+                    color: _heroIndex == i ? AppTheme.primary : AppTheme.border,
                     borderRadius: BorderRadius.circular(999),
                   ),
                 ),
@@ -273,13 +332,83 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  Widget _continueWatchingShelf(List<WatchProgress> history) {
+    return SizedBox(
+      height: 145,
+      child: ListView.separated(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        scrollDirection: Axis.horizontal,
+        itemCount: history.length.clamp(0, 12),
+        separatorBuilder: (_, __) => const SizedBox(width: 12),
+        itemBuilder: (_, i) {
+          final p = history[i];
+          return InkWell(
+            onTap: () => _openDetails(p.anime),
+            borderRadius: BorderRadius.circular(16),
+            child: Container(
+              width: 224,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: AppTheme.border, width: 0.7),
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(16),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    CachedNetworkImage(imageUrl: p.anime.bannerUrl ?? p.anime.posterUrl, fit: BoxFit.cover, errorWidget: (_, __, ___) => Container(color: AppTheme.surfaceHigh)),
+                    const DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x22060608), Color(0xE8060608)]),
+                      ),
+                    ),
+                    Positioned(
+                      right: 10,
+                      top: 10,
+                      child: Container(
+                        padding: const EdgeInsets.all(6),
+                        decoration: BoxDecoration(color: AppTheme.primary.withValues(alpha: 0.9), shape: BoxShape.circle),
+                        child: const Icon(Icons.play_arrow_rounded, size: 16, color: Colors.white),
+                      ),
+                    ),
+                    Positioned(
+                      left: 12,
+                      right: 12,
+                      bottom: 12,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('EPISODE ${p.episodeNumber}', style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: AppTheme.accent, letterSpacing: 0.7)),
+                          const SizedBox(height: 2),
+                          Text(p.anime.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700)),
+                        ],
+                      ),
+                    ),
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      child: LinearProgressIndicator(value: p.ratio, minHeight: 3.5, backgroundColor: Colors.white12, valueColor: const AlwaysStoppedAnimation<Color>(AppTheme.primary)),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   Widget _shelfHeader(FeedType feed) => Padding(
-        padding: const EdgeInsets.fromLTRB(16, 18, 8, 8),
+        padding: const EdgeInsets.fromLTRB(16, 22, 8, 10),
         child: Row(
           children: [
+            const SizedBox(width: 4, height: 22, child: DecoratedBox(decoration: BoxDecoration(color: AppTheme.primary, borderRadius: BorderRadius.all(Radius.circular(4))))),
+            const SizedBox(width: 10),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(feed.label, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: AppTheme.textPrimary)),
+                Text(feed.label, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, letterSpacing: -0.3, color: AppTheme.textPrimary)),
                 Text(feed.subtitle, style: const TextStyle(fontSize: 11.5, color: AppTheme.textSecondary)),
               ]),
             ),
@@ -287,7 +416,7 @@ class _HomeScreenState extends State<HomeScreen> {
               icon: const Icon(Icons.refresh_rounded, size: 18, color: AppTheme.textSecondary),
               onPressed: () => _loadShelf(feed, forceRefresh: true),
             ),
-            TextButton(onPressed: widget.onSeeAll, child: const Text('See all', style: TextStyle(fontSize: 12.5, color: AppTheme.accent))),
+            TextButton(onPressed: widget.onSeeAll, child: const Text('See all', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppTheme.primarySoft))),
           ],
         ),
       );
@@ -296,6 +425,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final isLoading = _loading[feed] ?? true;
     final error = _errors[feed];
     final items = _shelves[feed] ?? const [];
+    final isRanked = feed == FeedType.top;
 
     if (isLoading) return const ShimmerShelf();
     if (error != null) {
@@ -315,13 +445,20 @@ class _HomeScreenState extends State<HomeScreen> {
       return const Padding(padding: EdgeInsets.symmetric(horizontal: 16, vertical: 14), child: Text('No titles available right now.', style: TextStyle(color: AppTheme.textSecondary)));
     }
     return SizedBox(
-      height: 215,
+      height: isRanked ? 225 : 220,
       child: ListView.separated(
         padding: const EdgeInsets.symmetric(horizontal: 16),
         scrollDirection: Axis.horizontal,
         itemCount: items.length,
-        separatorBuilder: (_, __) => const SizedBox(width: 12),
-        itemBuilder: (_, i) => SizedBox(width: 132, child: AnimeCard(item: items[i], onTap: () => _openDetails(items[i]))),
+        separatorBuilder: (_, __) => SizedBox(width: isRanked ? 16 : 12),
+        itemBuilder: (_, i) => SizedBox(
+          width: isRanked ? 156 : 134,
+          child: AnimeCard(
+            item: items[i],
+            rank: isRanked ? i + 1 : null,
+            onTap: () => _openDetails(items[i]),
+          ),
+        ),
       ),
     );
   }
