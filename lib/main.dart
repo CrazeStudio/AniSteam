@@ -1,221 +1,57 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter/services.dart';
+import 'core/repo/anisteam_repository.dart';
+import 'core/repo/library_store.dart';
+import 'core/repo/server_repository.dart';
+import 'ui/screens/main_shell.dart';
+import 'ui/theme/app_theme.dart';
 
-import 'core/api.dart';
-import 'screens/details_screen.dart';
-import 'screens/tabs.dart';
-import 'ui/motion.dart';
-import 'ui/tokens.dart';
-import 'ui/widgets.dart';
-
-void main() => runApp(const AniSteamApp());
-
-class AniSteamApp extends StatelessWidget {
-  const AniSteamApp({super.key});
-
-  @override
-  Widget build(BuildContext context) => MaterialApp(
-        title: 'AniSteam',
-        debugShowCheckedModeBanner: false,
-        theme: ThemeData(
-          useMaterial3: true,
-          brightness: Brightness.dark,
-          scaffoldBackgroundColor: bg,
-          colorScheme: ColorScheme.fromSeed(
-            seedColor: lime,
-            brightness: Brightness.dark,
-            surface: surface,
-          ),
-          appBarTheme: const AppBarTheme(
-            backgroundColor: bg,
-            surfaceTintColor: Colors.transparent,
-            elevation: 0,
-            centerTitle: false,
-          ),
-          cardTheme: CardThemeData(
-            color: surface,
-            elevation: 0,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(cardRadius),
-              side: const BorderSide(color: hairline),
-            ),
-          ),
-          inputDecorationTheme: InputDecorationTheme(
-            filled: true,
-            fillColor: surfaceHigh,
-            hintStyle: const TextStyle(color: muted, fontSize: 14),
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(20),
-              borderSide: BorderSide.none,
-            ),
-            enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(20),
-              borderSide: const BorderSide(color: hairline),
-            ),
-            focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(20),
-              borderSide: BorderSide(color: lime.withValues(alpha: 0.7), width: 1.5),
-            ),
-          ),
-        ),
-        home: const AppShell(),
-      );
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
+    statusBarColor: Colors.transparent,
+    statusBarIconBrightness: Brightness.light,
+    systemNavigationBarColor: Colors.transparent,
+    systemNavigationBarIconBrightness: Brightness.light,
+  ));
+  final library = LibraryStore();
+  await library.init();
+  runApp(AniSteamApp(library: library));
 }
 
-class AppShell extends StatefulWidget {
-  const AppShell({super.key});
+class AniSteamApp extends StatefulWidget {
+  const AniSteamApp({super.key, required this.library});
+  final LibraryStore library;
 
   @override
-  State<AppShell> createState() => _AppShellState();
+  State<AniSteamApp> createState() => _AniSteamAppState();
 }
 
-class _AppShellState extends State<AppShell> {
-  static const _historyKey = 'anisteam_watch_history_v1';
-  int _tab = 0;
-  String _sourceMode = 'COMBINED';
-  List<Anime> _history = const [];
-  bool _ready = false;
+class _AniSteamAppState extends State<AniSteamApp> {
+  late final AniSteamRepository _repository;
+  late final ServerRepository _serverRepository;
 
   @override
   void initState() {
     super.initState();
-    _restoreState();
+    _repository = AniSteamRepository();
+    _serverRepository = ServerRepository();
   }
 
-  Future<void> _restoreState() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final rawHistory = prefs.getString(_historyKey);
-      final rawMode = prefs.getString('anisteam_source_mode');
-      final decoded = rawHistory == null
-          ? <Anime>[]
-          : (jsonDecode(rawHistory) as List)
-              .whereType<Map>()
-              .map((item) => Anime.fromJson(Map<String, dynamic>.from(item)))
-              .where((item) => item.url.startsWith('http'))
-              .toList();
-      if (!mounted) return;
-      setState(() {
-        _history = decoded;
-        if (rawMode == 'COMBINED' || rawMode == 'ANIMESALT' || rawMode == 'HIANIME') {
-          _sourceMode = rawMode!;
-        }
-        _ready = true;
-      });
-    } catch (_) {
-      if (mounted) setState(() => _ready = true);
-    }
-  }
-
-  Future<void> _saveHistory() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_historyKey, jsonEncode(_history.map((item) => item.toJson()).toList()));
-    } catch (_) {}
-  }
-
-  void _recordWatch(Anime anime) {
-    setState(() {
-      _history = [anime, ..._history.where((item) => item.url != anime.url)].take(100).toList();
-    });
-    _saveHistory();
-  }
-
-  void _removeHistory(Anime anime) {
-    setState(() => _history = _history.where((item) => item.url != anime.url).toList());
-    _saveHistory();
-  }
-
-  void _clearHistory() {
-    setState(() => _history = const []);
-    _saveHistory();
-  }
-
-  Future<void> _setSourceMode(String mode) async {
-    setState(() => _sourceMode = mode);
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString('anisteam_source_mode', mode);
-    } catch (_) {}
-  }
-
-  void _openAnime(Anime anime, String heroTag) {
-    Navigator.of(context).push(
-      smoothRoute(DetailsScreen(
-        anime: anime,
-        heroTag: heroTag,
-        onWatch: _recordWatch,
-      )),
-    );
-  }
-
-  void _openHistoryAnime(Anime anime) {
-    _openAnime(anime, 'history:${anime.url}');
-  }
-
-  void _recordWatchAndOpen(Anime anime) {
-    _recordWatch(anime);
-    _openAnime(anime, 'continue:${anime.url}');
+  @override
+  void dispose() {
+    _repository.dispose();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    if (!_ready) {
-      return const Scaffold(
-        body: Center(child: LogoLoader(size: 46)),
-      );
-    }
-
-    final pages = <Widget>[
-      HomeTab(
-        sourceMode: _sourceMode,
-        history: _history,
-        onOpen: _openAnime,
-        onContinue: _recordWatchAndOpen,
-      ),
-      SearchTab(sourceMode: _sourceMode, onOpen: _openAnime),
-      HistoryTab(
-        items: _history,
-        onClear: _clearHistory,
-        onOpen: _openHistoryAnime,
-        onRemove: _removeHistory,
-        onRestore: (item, index) => _recordWatch(item),
-        onExplore: () => setState(() => _tab = 0),
-      ),
-      SettingsTab(sourceMode: _sourceMode, onMode: _setSourceMode),
-    ];
-
-    return Scaffold(
-      extendBody: true,
-      body: IndexedStack(index: _tab, children: pages),
-      bottomNavigationBar: FloatingNavBar(
-        index: _tab,
-        onChanged: (index) => setState(() => _tab = index),
-        items: const [
-          NavItem(
-            icon: Icons.home_outlined,
-            selectedIcon: Icons.home_rounded,
-            label: 'Home',
-          ),
-          NavItem(
-            icon: Icons.search_rounded,
-            selectedIcon: Icons.search_rounded,
-            label: 'Search',
-          ),
-          NavItem(
-            icon: Icons.history_rounded,
-            selectedIcon: Icons.history_rounded,
-            label: 'History',
-          ),
-          NavItem(
-            icon: Icons.tune_rounded,
-            selectedIcon: Icons.tune_rounded,
-            label: 'Settings',
-          ),
-        ],
-      ),
+    return MaterialApp(
+      title: 'AniSteam',
+      debugShowCheckedModeBanner: false,
+      theme: AppTheme.darkTheme,
+      home: MainShell(repository: _repository, serverRepository: _serverRepository, library: widget.library),
     );
   }
 }
