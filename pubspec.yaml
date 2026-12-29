@@ -1,25 +1,26 @@
 name: anisteam
-description: AniSteam Flutter anime discovery and playback client.
+description: High-performance Flutter rebuild of AniSteam-2 with modern cinema UI, SWR caching, request coalescing, and native HLS/DASH playback.
 publish_to: "none"
-version: 2.0.0+7
+version: 2.0.0+1
+
 environment:
-  sdk: ">=3.11.0 <4.0.0"
+  sdk: ">=3.4.0 <4.0.0"
+
 dependencies:
   flutter:
     sdk: flutter
   http: ^1.2.2
-  crypto: ^3.0.6
-  encrypt: ^5.0.3
-  shared_preferences: 2.3.2
-  url_launcher: ^6.3.1
-  video_player: ^2.14.0
-  wakelock_plus: ^1.4.0
-  flutter_inappwebview: ^6.1.5
+  shared_preferences: ^2.3.2
+  cached_network_image: ^3.4.1
+  video_player: ^2.9.2
+  wakelock_plus: ^1.2.8
+  shimmer: ^3.0.0
+  intl: ^0.19.0
+
 dev_dependencies:
   flutter_test:
     sdk: flutter
-  flutter_lints: ^5.0.0
-dependency_overrides:
-  shared_preferences_android: 2.4.10
+  flutter_lints: ^4.0.0
+
 flutter:
   uses-material-design: true
