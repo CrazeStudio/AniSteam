@@ -8,7 +8,7 @@ void main() {
     await tester.pumpWidget(AniSteamApp(library: library));
     expect(find.text('Home'), findsOneWidget);
     expect(find.text('Browse'), findsOneWidget);
-    expect(find.text('Library'), findsOneWidget);
+    expect(find.text('My List'), findsOneWidget);
     expect(find.text('Settings'), findsOneWidget);
   });
 }
