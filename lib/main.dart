@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'core/repo/anisteam_repository.dart';
@@ -6,7 +8,7 @@ import 'core/repo/server_repository.dart';
 import 'ui/screens/main_shell.dart';
 import 'ui/theme/app_theme.dart';
 
-Future<void> main() async {
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
@@ -15,9 +17,19 @@ Future<void> main() async {
     systemNavigationBarColor: Colors.transparent,
     systemNavigationBarIconBrightness: Brightness.light,
   ));
+
+  FlutterError.onError = (details) {
+    FlutterError.presentError(details);
+  };
+  PlatformDispatcher.instance.onError = (error, stack) {
+    return true;
+  };
+
   final library = LibraryStore();
-  await library.init();
   runApp(AniSteamApp(library: library));
+
+  // Hydrate persisted state asynchronously so startup never hangs on the splash screen.
+  unawaited(library.init().catchError((_) {}));
 }
 
 class AniSteamApp extends StatefulWidget {
@@ -51,7 +63,11 @@ class _AniSteamAppState extends State<AniSteamApp> {
       title: 'AniSteam',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.darkTheme,
-      home: MainShell(repository: _repository, serverRepository: _serverRepository, library: widget.library),
+      home: MainShell(
+        repository: _repository,
+        serverRepository: _serverRepository,
+        library: widget.library,
+      ),
     );
   }
 }
