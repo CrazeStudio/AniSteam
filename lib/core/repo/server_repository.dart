@@ -1,38 +1,110 @@
+import 'dart:convert';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../api/anisteam_api.dart';
 import '../api/provider_playback_resolver.dart';
 import '../config/api_config.dart';
 import '../models/anime_models.dart';
 
+class _ResolvedCacheEntry {
+  _ResolvedCacheEntry(this.source, this.storedAt);
+  final PlaybackSource source;
+  final DateTime storedAt;
+  bool get isFresh => DateTime.now().difference(storedAt) <= ApiConfig.resolveCacheTtl;
+}
+
+/// Mirrors `CrazeStudio/AniSteam-2` `ServerRepository.kt`:
+/// - 24h memory + SharedPreferences server list cache
+/// - 2m in-memory resolved URL cache
+/// - In-flight request deduplication
+/// - Skips `api/episode/sources` when `server.embed` is already HTTP/HTTPS
 class ServerRepository {
   ServerRepository({AniSteamApi? api}) : _api = api ?? AniSteamApi();
+
   final AniSteamApi _api;
-  final Map<String, List<ServerEntry>> _serverCache = {};
+  final Map<String, List<ServerEntry>> _serverMemory = {};
+  final Map<String, _ResolvedCacheEntry> _resolvedCache = {};
+  final Map<String, Future<List<ServerEntry>>> _inFlightServers = {};
+  final Map<String, Future<PlaybackSource>> _inFlightResolve = {};
 
   Future<List<ServerEntry>> getServers({
-    required AnimeProvider provider,
-    required String episodeId,
+    required AnimeItem anime,
+    required EpisodeItem episode,
     bool forceRefresh = false,
   }) async {
-    final key = '${provider.id}:$episodeId';
-    if (!forceRefresh && _serverCache.containsKey(key)) return _serverCache[key]!;
-    final servers = await _api.fetchServers(provider: provider, episodeId: episodeId);
-    _serverCache[key] = servers;
-    return servers;
+    final key = '${anime.provider.id}:${episode.id}';
+
+    if (!forceRefresh) {
+      final mem = _serverMemory[key];
+      if (mem != null) return mem;
+
+      final prefs = await SharedPreferences.getInstance();
+      final savedJson = prefs.getString('server_cache_$key');
+      final savedTime = prefs.getInt('server_cache_${key}_time');
+      if (savedJson != null && savedTime != null) {
+        final age = DateTime.now().millisecondsSinceEpoch - savedTime;
+        if (age <= ApiConfig.serverCacheTtl.inMilliseconds) {
+          final decoded = jsonDecode(savedJson);
+          if (decoded is List) {
+            final parsed = decoded
+                .whereType<Map>()
+                .map((m) => ServerEntry.fromJson(Map<String, dynamic>.from(m)))
+                .toList(growable: false);
+            _serverMemory[key] = parsed;
+            return parsed;
+          }
+        }
+      }
+    }
+
+    final existing = _inFlightServers[key];
+    if (existing != null) return existing;
+
+    final future = _api.fetchServers(anime: anime, episode: episode).then((servers) async {
+      _serverMemory[key] = servers;
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        'server_cache_$key',
+        jsonEncode(servers.map((e) => e.toJson()).toList()),
+      );
+      await prefs.setInt('server_cache_${key}_time', DateTime.now().millisecondsSinceEpoch);
+      return servers;
+    }).whenComplete(() => _inFlightServers.remove(key));
+
+    _inFlightServers[key] = future;
+    return future;
   }
 
-  Future<List<PlaybackSource>> resolveSources({
-    required AnimeProvider provider,
-    required String episodeId,
-    required ServerEntry server,
-  }) async {
-    final raw = await _api.fetchSourcesRaw(
-      provider: provider,
-      episodeId: episodeId,
-      server: server.name.toLowerCase(),
-      category: server.category,
-    );
-    return ProviderPlaybackResolver.resolve(raw, serverHeaders: server.headers);
+  Future<PlaybackSource> resolveServer({required ServerEntry server}) async {
+    final key = '${server.id}:${server.embed ?? ''}';
+    final cached = _resolvedCache[key];
+    if (cached != null && cached.isFresh) return cached.source;
+
+    final existing = _inFlightResolve[key];
+    if (existing != null) return existing;
+
+    final future = () async {
+      final targetUrl = server.hasDirectEmbed
+          ? server.embed!
+          : await _api.fetchEmbedUrl(serverId: server.id);
+      final source = await ProviderPlaybackResolver.resolveUrl(
+        targetUrl,
+        serverHeaders: server.headers,
+      );
+      _resolvedCache[key] = _ResolvedCacheEntry(source, DateTime.now());
+      return source;
+    }().whenComplete(() => _inFlightResolve.remove(key));
+
+    _inFlightResolve[key] = future;
+    return future;
   }
 
-  void clearCache() => _serverCache.clear();
+  Future<void> clearCache() async {
+    _serverMemory.clear();
+    _resolvedCache.clear();
+    final prefs = await SharedPreferences.getInstance();
+    final keys = prefs.getKeys().where((k) => k.startsWith('server_cache_')).toList();
+    for (final k in keys) {
+      await prefs.remove(k);
+    }
+  }
 }

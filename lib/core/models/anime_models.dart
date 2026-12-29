@@ -6,6 +6,8 @@ class AnimeItem {
     required this.id,
     required this.title,
     required this.posterUrl,
+    this.slug,
+    this.url,
     this.bannerUrl,
     this.provider = AnimeProvider.hianime,
     this.type,
@@ -20,6 +22,8 @@ class AnimeItem {
   });
 
   final String id;
+  final String? slug;
+  final String? url;
   final String title;
   final String posterUrl;
   final String? bannerUrl;
@@ -33,6 +37,12 @@ class AnimeItem {
   final int? dubCount;
   final String? synopsis;
   final List<String> genres;
+
+  bool get isAnimeSalt =>
+      provider == AnimeProvider.animesalt ||
+      (url != null && url!.toLowerCase().contains('animesalt'));
+
+  String get lookupSlug => (slug != null && slug!.isNotEmpty) ? slug! : id;
 
   factory AnimeItem.fromJson(
     Map<String, dynamic> json, {
@@ -61,41 +71,40 @@ class AnimeItem {
       }
     }
 
-    final poster = _firstNonEmpty([
-      json['poster'],
-      json['image'],
-      json['thumbnail'],
-      json['cover'],
-    ]);
+    final rawSource = (json['source'] ?? json['provider'] ?? '').toString().toLowerCase();
+    final urlStr = json['url']?.toString();
+    final inferredProvider = rawSource.contains('animesalt') ||
+            (urlStr != null && urlStr.toLowerCase().contains('animesalt'))
+        ? AnimeProvider.animesalt
+        : (rawSource.contains('hianime') ? AnimeProvider.hianime : fallbackProvider);
 
-    final banner = _firstNonEmpty([
-      json['banner'],
-      json['cover'],
-      json['backdrop'],
-    ]);
+    final idStr = _firstNonEmpty([json['id'], json['slug'], json['animeId'], json['url']]);
+    final slugStr = _firstNonEmpty([json['slug'], json['id']]);
 
     return AnimeItem(
-      id: (json['id'] ?? json['slug'] ?? json['url'] ?? '').toString(),
+      id: idStr,
+      slug: slugStr.isNotEmpty ? slugStr : null,
+      url: (urlStr != null && urlStr.trim().isNotEmpty) ? urlStr.trim() : null,
       title: _firstNonEmpty([json['title'], json['name'], json['jname']]),
-      posterUrl: poster,
-      bannerUrl: banner.isNotEmpty ? banner : null,
-      provider: AnimeProvider.fromId(
-        json['provider']?.toString() ?? fallbackProvider.id,
-      ),
-      type: json['type']?.toString(),
-      status: json['status']?.toString(),
-      rating: json['rating']?.toString() ?? json['score']?.toString(),
-      year: json['year']?.toString() ?? json['releaseDate']?.toString(),
+      posterUrl: _firstNonEmpty([json['poster'], json['image'], json['thumbnail'], json['cover']]),
+      bannerUrl: _nonEmptyOrNull(_firstNonEmpty([json['banner'], json['cover'], json['backdrop']])),
+      provider: inferredProvider,
+      type: _nonEmptyOrNull(json['type']?.toString()),
+      status: _nonEmptyOrNull(json['status']?.toString()),
+      rating: _nonEmptyOrNull(json['rating']?.toString() ?? json['score']?.toString()),
+      year: _nonEmptyOrNull(json['year']?.toString() ?? json['releaseDate']?.toString()),
       episodeCount: epCount ?? _asInt(json['totalEpisodes']),
       subCount: subCount ?? _asInt(json['sub']),
       dubCount: dubCount ?? _asInt(json['dub']),
-      synopsis: json['description']?.toString() ?? json['synopsis']?.toString(),
+      synopsis: _nonEmptyOrNull(json['description']?.toString() ?? json['synopsis']?.toString()),
       genres: genres,
     );
   }
 
   Map<String, dynamic> toJson() => {
         'id': id,
+        if (slug != null) 'slug': slug,
+        if (url != null) 'url': url,
         'title': title,
         'poster': posterUrl,
         if (bannerUrl != null) 'banner': bannerUrl,
@@ -117,12 +126,14 @@ class EpisodeItem {
     required this.id,
     required this.number,
     this.title,
+    this.url,
     this.isFiller = false,
   });
 
   final String id;
   final int number;
   final String? title;
+  final String? url;
   final bool isFiller;
 
   String get displayTitle =>
@@ -131,63 +142,89 @@ class EpisodeItem {
   factory EpisodeItem.fromJson(Map<String, dynamic> json, int fallbackNumber) {
     final numVal = _asInt(json['number']) ?? _asInt(json['episode']) ?? fallbackNumber;
     return EpisodeItem(
-      id: (json['episodeId'] ?? json['id'] ?? '$numVal').toString(),
+      id: _firstNonEmpty([json['episodeId'], json['id'], json['url'], '$numVal']),
       number: numVal,
-      title: json['title']?.toString() ?? json['name']?.toString(),
+      title: _nonEmptyOrNull(json['title']?.toString() ?? json['name']?.toString()),
+      url: _nonEmptyOrNull(json['url']?.toString()),
       isFiller: json['isFiller'] == true,
     );
   }
 }
 
 class AnimeDetails {
-  const AnimeDetails({required this.anime, required this.episodes, this.related = const []});
+  const AnimeDetails({
+    required this.anime,
+    required this.episodes,
+    this.related = const [],
+    this.seasons = const [],
+  });
+
   final AnimeItem anime;
   final List<EpisodeItem> episodes;
   final List<AnimeItem> related;
+  final List<AnimeItem> seasons;
 }
 
+/// Server entry matching AniSteam-2 `PlayerServer(id, name, type, embed)`.
 class ServerEntry {
-  const ServerEntry({required this.id, required this.name, required this.category, this.headers = const {}});
+  const ServerEntry({
+    required this.id,
+    required this.name,
+    required this.type,
+    this.embed,
+    this.headers = const {},
+  });
+
   final String id;
   final String name;
-  final String category;
+  final String type;
+  final String? embed;
   final Map<String, String> headers;
 
-  factory ServerEntry.fromJson(Map<String, dynamic> json, {String fallbackCategory = 'sub'}) {
+  String get category => type;
+
+  bool get hasDirectEmbed =>
+      embed != null && (embed!.startsWith('http://') || embed!.startsWith('https://'));
+
+  factory ServerEntry.fromJson(Map<String, dynamic> json, {String fallbackType = 'unknown'}) {
     final rawHeaders = json['headers'];
     return ServerEntry(
-      id: (json['serverId'] ?? json['id'] ?? json['serverName'] ?? json['name'] ?? '').toString(),
-      name: (json['serverName'] ?? json['name'] ?? json['server'] ?? 'Server').toString(),
-      category: (json['category'] ?? json['type'] ?? fallbackCategory).toString().toLowerCase(),
+      id: _firstNonEmpty([json['serverId'], json['id'], json['name']]),
+      name: _firstNonEmpty([json['name'], json['serverName'], json['server'], 'Server']),
+      type: _firstNonEmpty([json['type'], json['category'], fallbackType]).toLowerCase(),
+      embed: _nonEmptyOrNull(json['embed']?.toString() ?? json['url']?.toString()),
       headers: rawHeaders is Map<String, dynamic> ? HeaderValidator.sanitize(rawHeaders) : const {},
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'serverId': id,
+        'name': name,
+        'type': type,
+        if (embed != null) 'embed': embed,
+      };
 }
 
-enum StreamFormat { hls, dash, mp4, unknown }
+enum StreamFormat { hls, dash, mp4, webm, unknown }
 
 class PlaybackSource {
   const PlaybackSource({
     required this.url,
     required this.format,
+    this.provider = 'direct',
     this.quality = 'Auto',
+    this.isEmbed = false,
     this.headers = const {},
     this.subtitles = const [],
-    this.introStart,
-    this.introEnd,
-    this.outroStart,
-    this.outroEnd,
   });
 
   final String url;
   final StreamFormat format;
+  final String provider;
   final String quality;
+  final bool isEmbed;
   final Map<String, String> headers;
   final List<SubtitleTrack> subtitles;
-  final int? introStart;
-  final int? introEnd;
-  final int? outroStart;
-  final int? outroEnd;
 }
 
 class SubtitleTrack {
@@ -202,6 +239,39 @@ class PagedFeed {
   final List<AnimeItem> items;
   final int page;
   final bool hasNextPage;
+}
+
+class WatchlistEntry {
+  const WatchlistEntry({
+    required this.anime,
+    required this.status,
+    required this.updatedAtMillis,
+  });
+
+  final AnimeItem anime;
+  final WatchStatus status;
+  final int updatedAtMillis;
+
+  factory WatchlistEntry.fromJson(Map<String, dynamic> json) {
+    if (json.containsKey('anime') && json['anime'] is Map) {
+      return WatchlistEntry(
+        anime: AnimeItem.fromJson(Map<String, dynamic>.from(json['anime'] as Map)),
+        status: WatchStatus.fromId(json['status']?.toString()),
+        updatedAtMillis: _asInt(json['updatedAtMillis']) ?? 0,
+      );
+    }
+    return WatchlistEntry(
+      anime: AnimeItem.fromJson(json),
+      status: WatchStatus.planned,
+      updatedAtMillis: DateTime.now().millisecondsSinceEpoch,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'anime': anime.toJson(),
+        'status': status.id,
+        'updatedAtMillis': updatedAtMillis,
+      };
 }
 
 class WatchProgress {
@@ -256,4 +326,10 @@ String _firstNonEmpty(List<dynamic> candidates) {
     if (s.isNotEmpty) return s;
   }
   return '';
+}
+
+String? _nonEmptyOrNull(String? value) {
+  if (value == null) return null;
+  final clean = value.trim();
+  return clean.isEmpty ? null : clean;
 }

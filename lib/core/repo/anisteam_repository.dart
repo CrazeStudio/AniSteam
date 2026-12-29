@@ -10,6 +10,7 @@ class _CacheEntry<T> {
   bool get isUsable => DateTime.now().difference(storedAt) <= ApiConfig.swrStaleMaxAge;
 }
 
+/// Repository implementing Stale-While-Revalidate (SWR) caching and request coalescing.
 class AniSteamRepository {
   AniSteamRepository({AniSteamApi? api}) : _api = api ?? AniSteamApi();
   final AniSteamApi _api;
@@ -41,14 +42,13 @@ class AniSteamRepository {
       );
 
   Future<AnimeDetails> getDetails({
-    required AnimeProvider provider,
-    required String animeId,
+    required AnimeItem item,
     bool forceRefresh = false,
   }) =>
       _fetchSwr<AnimeDetails>(
-        key: 'details:${provider.id}:$animeId',
+        key: 'details:${item.provider.id}:${item.lookupSlug}',
         forceRefresh: forceRefresh,
-        fetcher: () => _api.fetchDetails(provider: provider, animeId: animeId),
+        fetcher: () => _api.fetchDetails(item: item),
       );
 
   Future<T> _fetchSwr<T>({

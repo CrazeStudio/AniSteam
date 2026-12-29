@@ -14,64 +14,203 @@ class AniSteamApiException implements Exception {
       statusCode != null ? 'AniSteamApiException($statusCode): $message' : message;
 }
 
+/// Exact API client mirroring `CrazeStudio/AniSteam-2` `AniSteamApi.kt`.
 class AniSteamApi {
   AniSteamApi({http.Client? client}) : _client = client ?? http.Client();
   final http.Client _client;
+
+  Future<Map<String, dynamic>> health() => _getJson(_buildUri('/api/health'));
+
+  Future<Map<String, dynamic>> providers() => _getJson(_buildUri('/api/providers'));
+
+  Future<PagedFeed> latest({
+    String source = 'all',
+    int page = 1,
+  }) =>
+      _parseFeed(
+        '/api/latest',
+        query: {'source': source, 'page': '$page'},
+        page: page,
+        fallbackProvider: AnimeProvider.fromId(source),
+      );
+
+  Future<PagedFeed> top({
+    String source = 'all',
+    String? q,
+    int page = 1,
+  }) =>
+      _parseFeed(
+        '/api/top',
+        query: {
+          'source': source,
+          if (q != null && q.trim().isNotEmpty) 'q': q.trim(),
+          'page': '$page',
+        },
+        page: page,
+        fallbackProvider: AnimeProvider.fromId(source),
+      );
+
+  Future<PagedFeed> catalogue({
+    String source = 'all',
+    String? q,
+    int page = 1,
+  }) =>
+      _parseFeed(
+        '/api/catalogue',
+        query: {
+          'source': source,
+          if (q != null && q.trim().isNotEmpty) 'q': q.trim(),
+          'page': '$page',
+        },
+        page: page,
+        fallbackProvider: AnimeProvider.fromId(source),
+      );
 
   Future<PagedFeed> fetchFeed({
     required AnimeProvider provider,
     required FeedType feed,
     int page = 1,
-  }) async {
-    final uri = _buildUri('/${provider.id}/${feed.id}', query: {'page': '$page'});
-    final payload = await _getJson(uri);
-    final rawItems = _extractList(payload, ['results', 'items', 'animes', 'data']);
-    final items = rawItems
-        .whereType<Map<String, dynamic>>()
-        .map((e) => AnimeItem.fromJson(e, fallbackProvider: provider))
-        .where((e) => e.id.isNotEmpty && e.title.isNotEmpty)
-        .toList(growable: false);
-    final hasNext = payload['hasNextPage'] == true ||
-        payload['has_next_page'] == true ||
-        payload['nextPage'] != null;
-    return PagedFeed(items: items, page: page, hasNextPage: hasNext);
+  }) {
+    final source = provider.id;
+    return switch (feed) {
+      FeedType.latest => latest(source: source, page: page),
+      FeedType.top => top(source: source, page: page),
+      FeedType.catalogue => catalogue(source: source, page: page),
+      FeedType.seasons => catalogue(source: source, q: 'season', page: page),
+      FeedType.movies => top(source: source, q: 'movie', page: page),
+    };
   }
 
   Future<PagedFeed> search({
     required AnimeProvider provider,
     required String query,
     int page = 1,
-  }) async {
+  }) {
     final cleanQuery = query.trim();
     if (cleanQuery.isEmpty) {
-      return PagedFeed(items: const [], page: page, hasNextPage: false);
+      return Future.value(PagedFeed(items: const [], page: page, hasNextPage: false));
     }
-    final uri = _buildUri('/${provider.id}/search', query: {'q': cleanQuery, 'page': '$page'});
-    final payload = await _getJson(uri);
-    final rawItems = _extractList(payload, ['results', 'animes', 'items', 'data']);
+    if (provider == AnimeProvider.animesalt) {
+      return _parseFeed(
+        '/api/animesalt/search',
+        query: {'q': cleanQuery, 'page': '$page'},
+        page: page,
+        fallbackProvider: AnimeProvider.animesalt,
+      );
+    }
+    return _parseFeed(
+      '/api/search',
+      query: {'q': cleanQuery, 'page': '$page'},
+      page: page,
+      fallbackProvider: provider == AnimeProvider.all ? AnimeProvider.hianime : provider,
+    );
+  }
+
+  Future<AnimeDetails> fetchDetails({required AnimeItem item}) async {
+    if (item.isAnimeSalt && item.url != null) {
+      final detailsJson = await _getJson(
+        _buildUri('/api/animesalt/details', query: {'url': item.url!}),
+      );
+      final episodesJson = await _getJson(
+        _buildUri('/api/animesalt/episodes', query: {'url': item.url!}),
+      );
+      return _parseDetails(detailsJson, episodesJson, AnimeProvider.animesalt, item);
+    }
+
+    final slug = item.lookupSlug;
+    final detailsJson = await _getJson(_buildUri('/api/anime/${Uri.encodeComponent(slug)}'));
+    final data = _unwrapData(detailsJson);
+    final animeId = (data['id'] ?? item.id).toString();
+    final episodesJson = await _getJson(
+      _buildUri('/api/anime/${Uri.encodeComponent(animeId)}/episodes'),
+    );
+    return _parseDetails(detailsJson, episodesJson, item.provider, item);
+  }
+
+  Future<List<ServerEntry>> fetchServers({
+    required AnimeItem anime,
+    required EpisodeItem episode,
+  }) async {
+    if (anime.isAnimeSalt && (episode.url ?? anime.url) != null) {
+      final payload = await _getJson(
+        _buildUri('/api/animesalt/streams', query: {'url': episode.url ?? anime.url!}),
+      );
+      final data = _unwrapData(payload);
+      final rawList = _extractList(data, ['streams', 'servers', 'sources', 'results']);
+      return rawList
+          .whereType<Map<String, dynamic>>()
+          .map((e) => ServerEntry.fromJson(e, fallbackType: 'sub'))
+          .toList(growable: false);
+    }
+
+    final payload = await _getJson(
+      _buildUri('/api/episode/${Uri.encodeComponent(episode.id)}/servers'),
+    );
+    final data = _unwrapData(payload);
+    final rawServers = _extractList(data, ['servers', 'results']);
+    return rawServers
+        .whereType<Map<String, dynamic>>()
+        .map((e) => ServerEntry.fromJson(e, fallbackType: 'unknown'))
+        .toList(growable: false);
+  }
+
+  /// Calls `GET api/episode/sources?serverId=<serverId>` and returns the playable `embed` URL.
+  Future<String> fetchEmbedUrl({required String serverId}) async {
+    final payload = await _getJson(
+      _buildUri('/api/episode/sources', query: {'serverId': serverId}),
+    );
+    final data = _unwrapData(payload);
+    final embed = (data['embed'] ?? payload['embed'] ?? '').toString().trim();
+    if (embed.isEmpty) {
+      throw const AniSteamApiException('The API did not return a playable embed URL.');
+    }
+    return embed;
+  }
+
+  Future<PagedFeed> _parseFeed(
+    String path, {
+    required Map<String, String> query,
+    required int page,
+    required AnimeProvider fallbackProvider,
+  }) async {
+    final payload = await _getJson(_buildUri(path, query: query));
+    final data = _unwrapData(payload);
+    final rawItems = _extractList(data, ['results', 'items', 'animes', 'data']);
     final items = rawItems
         .whereType<Map<String, dynamic>>()
-        .map((e) => AnimeItem.fromJson(e, fallbackProvider: provider))
+        .map((e) => AnimeItem.fromJson(
+              e,
+              fallbackProvider: fallbackProvider == AnimeProvider.all
+                  ? AnimeProvider.hianime
+                  : fallbackProvider,
+            ))
         .where((e) => e.id.isNotEmpty && e.title.isNotEmpty)
         .toList(growable: false);
-    final hasNext = payload['hasNextPage'] == true || payload['has_next_page'] == true;
+
+    final hasNext = payload['hasNextPage'] == true ||
+        payload['has_next_page'] == true ||
+        data['hasNextPage'] == true ||
+        data['nextPage'] != null ||
+        items.length >= 20;
+
     return PagedFeed(items: items, page: page, hasNextPage: hasNext);
   }
 
-  Future<AnimeDetails> fetchDetails({
-    required AnimeProvider provider,
-    required String animeId,
-  }) async {
-    final uri = _buildUri('/${provider.id}/info', query: {'id': animeId});
-    final payload = await _getJson(uri);
-    final data = payload['data'] is Map<String, dynamic>
-        ? payload['data'] as Map<String, dynamic>
-        : payload;
+  AnimeDetails _parseDetails(
+    Map<String, dynamic> detailsJson,
+    Map<String, dynamic> episodesJson,
+    AnimeProvider provider,
+    AnimeItem fallback,
+  ) {
+    final data = _unwrapData(detailsJson);
     final infoMap = data['anime'] is Map<String, dynamic>
         ? data['anime'] as Map<String, dynamic>
         : data;
-    final anime = AnimeItem.fromJson(infoMap, fallbackProvider: provider);
-    final rawEpisodes = _extractList(data, ['episodes', 'episodeList']);
+    final parsed = AnimeItem.fromJson(infoMap, fallbackProvider: provider);
+    final anime = parsed.title.isEmpty ? fallback : parsed;
+
+    final epData = _unwrapData(episodesJson);
+    final rawEpisodes = _extractList(epData, ['episodes', 'episodeList', 'results']);
     final episodes = <EpisodeItem>[];
     for (var i = 0; i < rawEpisodes.length; i++) {
       final entry = rawEpisodes[i];
@@ -79,57 +218,34 @@ class AniSteamApi {
         episodes.add(EpisodeItem.fromJson(entry, i + 1));
       }
     }
+
     final rawRelated = _extractList(data, ['related', 'recommendations', 'relatedAnimes']);
     final related = rawRelated
         .whereType<Map<String, dynamic>>()
         .map((e) => AnimeItem.fromJson(e, fallbackProvider: provider))
         .where((e) => e.id.isNotEmpty)
         .toList(growable: false);
-    return AnimeDetails(anime: anime, episodes: episodes, related: related);
-  }
 
-  Future<List<ServerEntry>> fetchServers({
-    required AnimeProvider provider,
-    required String episodeId,
-  }) async {
-    final uri = _buildUri('/${provider.id}/servers', query: {'episodeId': episodeId});
-    final payload = await _getJson(uri);
-    final data = payload['data'] is Map<String, dynamic>
-        ? payload['data'] as Map<String, dynamic>
-        : payload;
-    final servers = <ServerEntry>[];
-    for (final category in ['sub', 'dub', 'raw']) {
-      final list = data[category];
-      if (list is List) {
-        for (final entry in list) {
-          if (entry is Map<String, dynamic>) {
-            servers.add(ServerEntry.fromJson(entry, fallbackCategory: category));
-          }
-        }
-      }
-    }
-    if (servers.isEmpty) {
-      final flat = _extractList(data, ['servers', 'results']);
-      for (final entry in flat) {
-        if (entry is Map<String, dynamic>) {
-          servers.add(ServerEntry.fromJson(entry));
-        }
-      }
-    }
-    return servers;
-  }
+    final rawSeasons = _extractList(data, ['seasons']);
+    final seasons = rawSeasons
+        .whereType<Map<String, dynamic>>()
+        .map((e) => AnimeItem.fromJson(e, fallbackProvider: provider))
+        .where((e) => e.id.isNotEmpty)
+        .toList(growable: false);
 
-  Future<Map<String, dynamic>> fetchSourcesRaw({
-    required AnimeProvider provider,
-    required String episodeId,
-    required String server,
-    required String category,
-  }) async {
-    final uri = _buildUri(
-      '/${provider.id}/sources',
-      query: {'episodeId': episodeId, 'server': server, 'category': category},
+    return AnimeDetails(
+      anime: anime,
+      episodes: episodes,
+      related: related,
+      seasons: seasons,
     );
-    return _getJson(uri);
+  }
+
+  Map<String, dynamic> _unwrapData(Map<String, dynamic> payload) {
+    if (payload['data'] is Map<String, dynamic>) {
+      return payload['data'] as Map<String, dynamic>;
+    }
+    return payload;
   }
 
   Uri _buildUri(String path, {Map<String, String>? query}) {
@@ -149,13 +265,18 @@ class AniSteamApi {
               'User-Agent': 'AniSteam-Flutter/2.0',
             }),
           )
-          .timeout(ApiConfig.connectTimeout);
+          .timeout(ApiConfig.callTimeout);
     } catch (e) {
       throw AniSteamApiException('Network error: $e');
     }
+
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw AniSteamApiException('Server returned HTTP ${response.statusCode}', statusCode: response.statusCode);
+      throw AniSteamApiException(
+        'Server returned HTTP ${response.statusCode}',
+        statusCode: response.statusCode,
+      );
     }
+
     try {
       final decoded = jsonDecode(response.body);
       if (decoded is Map<String, dynamic>) return decoded;

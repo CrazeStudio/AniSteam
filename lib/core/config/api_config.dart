@@ -1,10 +1,10 @@
-/// Runtime & build-time configuration for AniSteam.
+/// Runtime & build-time configuration matching AniSteam-2.
 class ApiConfig {
   const ApiConfig._();
 
   static const String _envBaseUrl = String.fromEnvironment(
     'ANISTEAM_API_BASE',
-    defaultValue: 'https://anisteam-api-sooty.vercel.app',
+    defaultValue: 'https://anisteam-api-theta.vercel.app',
   );
 
   static String _runtimeBaseUrl = _envBaseUrl;
@@ -27,33 +27,68 @@ class ApiConfig {
     return trimmed;
   }
 
-  static const Duration connectTimeout = Duration(seconds: 12);
+  static const Duration connectTimeout = Duration(seconds: 8);
+  static const Duration readTimeout = Duration(seconds: 22);
+  static const Duration callTimeout = Duration(seconds: 30);
+
   static const Duration swrTtl = Duration(minutes: 5);
   static const Duration swrStaleMaxAge = Duration(minutes: 30);
+  static const Duration serverCacheTtl = Duration(hours: 24);
+  static const Duration resolveCacheTtl = Duration(minutes: 2);
 }
 
+/// API source filter matching AniSteam-2 (`all`, `hianime`, `animesalt`).
 enum AnimeProvider {
+  all('all', 'All Providers'),
   hianime('hianime', 'HiAnime'),
   animesalt('animesalt', 'AnimeSalt');
 
   const AnimeProvider(this.id, this.label);
+
   final String id;
   final String label;
 
   static AnimeProvider fromId(String? id) {
+    final normalized = (id ?? '').toLowerCase().trim();
     for (final p in values) {
-      if (p.id == id) return p;
+      if (p.id == normalized) return p;
     }
-    return AnimeProvider.hianime;
+    return AnimeProvider.all;
   }
 }
 
+/// Feed categories matching AniSteam-2 HomeShelves & API routes.
 enum FeedType {
-  latest('latest', 'Latest Episodes'),
-  top('top', 'Top Anime'),
-  catalogue('catalogue', 'Catalogue');
+  latest('latest', 'Latest Releases', 'Recently updated across providers'),
+  top('top', 'Featured & Top', 'Top-ranked & multi-part hits'),
+  catalogue('catalogue', 'Popular Catalogue', 'Full provider highlights'),
+  seasons('seasons', 'Seasons & Sequels', 'Returning & seasonal series'),
+  movies('movies', 'Movies & Specials', 'Anime films & theatrical cuts');
 
-  const FeedType(this.id, this.label);
+  const FeedType(this.id, this.label, this.subtitle);
+
   final String id;
   final String label;
+  final String subtitle;
+}
+
+/// Watchlist statuses matching AniSteam-2.
+enum WatchStatus {
+  planned('planned', 'Planned'),
+  watching('watching', 'Watching'),
+  completed('completed', 'Completed'),
+  onHold('on_hold', 'On Hold'),
+  dropped('dropped', 'Dropped');
+
+  const WatchStatus(this.id, this.label);
+
+  final String id;
+  final String label;
+
+  static WatchStatus fromId(String? id) {
+    for (final s in values) {
+      if (s.id == id) return s;
+    }
+    return WatchStatus.planned;
+  }
 }
