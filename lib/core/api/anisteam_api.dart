@@ -120,7 +120,7 @@ class AniSteamApi {
     final slug = item.lookupSlug;
     final detailsJson = await _getJson(_buildUri('/api/anime/${Uri.encodeComponent(slug)}'));
     final data = _unwrapData(detailsJson);
-    final animeId = (data['id'] ?? item.id).toString();
+    final animeId = (data['id'] ?? data['animeId'] ?? item.id).toString();
     final episodesJson = await _getJson(
       _buildUri('/api/anime/${Uri.encodeComponent(animeId)}/episodes'),
     );
@@ -210,12 +210,28 @@ class AniSteamApi {
     final anime = parsed.title.isEmpty ? fallback : parsed;
 
     final epData = _unwrapData(episodesJson);
-    final rawEpisodes = _extractList(epData, ['episodes', 'episodeList', 'results']);
     final episodes = <EpisodeItem>[];
-    for (var i = 0; i < rawEpisodes.length; i++) {
-      final entry = rawEpisodes[i];
-      if (entry is Map<String, dynamic>) {
-        episodes.add(EpisodeItem.fromJson(entry, i + 1));
+    final rawEpisodes = _extractList(epData, ['episodes', 'episodeList', 'results']);
+    if (rawEpisodes.isNotEmpty) {
+      for (var i = 0; i < rawEpisodes.length; i++) {
+        final entry = rawEpisodes[i];
+        if (entry is Map<String, dynamic>) {
+          episodes.add(EpisodeItem.fromJson(entry, i + 1));
+        }
+      }
+    } else {
+      // AnimeSalt may nest episodes inside `seasons[].episodes`.
+      final rawEpSeasons = _extractList(epData, ['seasons']);
+      for (final season in rawEpSeasons) {
+        if (season is Map<String, dynamic>) {
+          final nested = _extractList(season, ['episodes']);
+          for (var i = 0; i < nested.length; i++) {
+            final entry = nested[i];
+            if (entry is Map<String, dynamic>) {
+              episodes.add(EpisodeItem.fromJson(entry, episodes.length + 1));
+            }
+          }
+        }
       }
     }
 
@@ -251,7 +267,10 @@ class AniSteamApi {
   Uri _buildUri(String path, {Map<String, String>? query}) {
     final base = Uri.parse(ApiConfig.baseUrl);
     final mergedPath = '${base.path}$path'.replaceAll('//', '/');
-    return base.replace(path: mergedPath, queryParameters: query);
+    return base.replace(
+      path: mergedPath,
+      queryParameters: (query != null && query.isNotEmpty) ? query : null,
+    );
   }
 
   Future<Map<String, dynamic>> _getJson(Uri uri) async {
@@ -267,12 +286,19 @@ class AniSteamApi {
           )
           .timeout(ApiConfig.callTimeout);
     } catch (e) {
-      throw AniSteamApiException('Network error: $e');
+      throw AniSteamApiException('Network error for ${uri.host}${uri.path}: $e');
     }
 
     if (response.statusCode < 200 || response.statusCode >= 300) {
+      String detail = '';
+      try {
+        final err = jsonDecode(response.body);
+        if (err is Map && err['error'] is Map && err['error']['message'] != null) {
+          detail = ' — ${err['error']['message']}';
+        }
+      } catch (_) {}
       throw AniSteamApiException(
-        'Server returned HTTP ${response.statusCode}',
+        'HTTP ${response.statusCode} on ${uri.path}$detail',
         statusCode: response.statusCode,
       );
     }
@@ -281,9 +307,9 @@ class AniSteamApi {
       final decoded = jsonDecode(response.body);
       if (decoded is Map<String, dynamic>) return decoded;
       if (decoded is List) return {'results': decoded};
-      throw const AniSteamApiException('Unexpected JSON shape');
+      throw AniSteamApiException('Unexpected JSON shape from ${uri.path}');
     } on FormatException {
-      throw const AniSteamApiException('Invalid JSON response');
+      throw AniSteamApiException('Invalid JSON from ${uri.host}${uri.path}');
     }
   }
 

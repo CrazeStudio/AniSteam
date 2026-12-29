@@ -42,7 +42,27 @@ class AnimeItem {
       provider == AnimeProvider.animesalt ||
       (url != null && url!.toLowerCase().contains('animesalt'));
 
-  String get lookupSlug => (slug != null && slug!.isNotEmpty) ? slug! : id;
+  /// Matches AniSteam-2 `detailCacheKey` (`Uri.parse(url).lastPathSegment` for HiAnime).
+  String get lookupSlug {
+    if (slug != null && slug!.trim().isNotEmpty && !slug!.contains('://')) {
+      return slug!.trim();
+    }
+    if (url != null && url!.trim().isNotEmpty) {
+      final parsed = Uri.tryParse(url!.trim());
+      if (parsed != null && parsed.pathSegments.isNotEmpty) {
+        final nonEmpty = parsed.pathSegments.where((s) => s.trim().isNotEmpty).toList();
+        if (nonEmpty.isNotEmpty) return nonEmpty.last.trim();
+      }
+    }
+    if (id.contains('://')) {
+      final parsed = Uri.tryParse(id.trim());
+      if (parsed != null && parsed.pathSegments.isNotEmpty) {
+        final nonEmpty = parsed.pathSegments.where((s) => s.trim().isNotEmpty).toList();
+        if (nonEmpty.isNotEmpty) return nonEmpty.last.trim();
+      }
+    }
+    return id.trim();
+  }
 
   factory AnimeItem.fromJson(
     Map<String, dynamic> json, {
@@ -61,42 +81,61 @@ class AnimeItem {
       epCount = _asInt(rawEpisodes['total']) ?? subCount ?? dubCount;
     }
 
-    final rawGenres = json['genres'];
-    final genres = <String>[];
-    if (rawGenres is List) {
-      for (final g in rawGenres) {
-        if (g != null && g.toString().trim().isNotEmpty) {
-          genres.add(g.toString().trim());
-        }
-      }
-    }
+    final genres = _parseStringList(json['genres'] ?? json['genre'] ?? json['tags']);
 
     final rawSource = (json['source'] ?? json['provider'] ?? '').toString().toLowerCase();
-    final urlStr = json['url']?.toString();
+    final urlStr = _nonEmptyOrNull(
+      _firstNonEmpty([json['url'], json['link'], json['href'], json['animeUrl']]),
+    );
     final inferredProvider = rawSource.contains('animesalt') ||
             (urlStr != null && urlStr.toLowerCase().contains('animesalt'))
         ? AnimeProvider.animesalt
         : (rawSource.contains('hianime') ? AnimeProvider.hianime : fallbackProvider);
 
-    final idStr = _firstNonEmpty([json['id'], json['slug'], json['animeId'], json['url']]);
-    final slugStr = _firstNonEmpty([json['slug'], json['id']]);
+    var titleStr = _firstNonEmpty([json['title'], json['name'], json['animeTitle'], json['jname']]);
+    if (titleStr.startsWith('Image ') && titleStr.length > 6) {
+      titleStr = titleStr.substring(6).trim();
+    }
+
+    final idStr = _firstNonEmpty([json['id'], json['subject_id'], json['slug'], json['animeId'], urlStr]);
+    final slugStr = _firstNonEmpty([json['slug'], if (!idStr.contains('://')) idStr]);
 
     return AnimeItem(
       id: idStr,
       slug: slugStr.isNotEmpty ? slugStr : null,
-      url: (urlStr != null && urlStr.trim().isNotEmpty) ? urlStr.trim() : null,
-      title: _firstNonEmpty([json['title'], json['name'], json['jname']]),
-      posterUrl: _firstNonEmpty([json['poster'], json['image'], json['thumbnail'], json['cover']]),
-      bannerUrl: _nonEmptyOrNull(_firstNonEmpty([json['banner'], json['cover'], json['backdrop']])),
+      url: urlStr,
+      title: titleStr,
+      posterUrl: _firstNonEmpty([
+        json['poster'],
+        json['image'],
+        json['thumbnail'],
+        json['cover'],
+        json['posterUrl'],
+      ]),
+      bannerUrl: _nonEmptyOrNull(_firstNonEmpty([
+        json['banner'],
+        json['bannerImage'],
+        json['cover'],
+        json['backdrop'],
+      ])),
       provider: inferredProvider,
-      type: _nonEmptyOrNull(json['type']?.toString()),
+      type: _nonEmptyOrNull(_firstNonEmpty([json['media_type'], json['kind'], json['type']])),
       status: _nonEmptyOrNull(json['status']?.toString()),
       rating: _nonEmptyOrNull(json['rating']?.toString() ?? json['score']?.toString()),
-      year: _nonEmptyOrNull(json['year']?.toString() ?? json['releaseDate']?.toString()),
+      year: _nonEmptyOrNull(_firstNonEmpty([
+        json['year'],
+        json['seasonYear'],
+        json['releaseYear'],
+        json['releaseDate'],
+      ])),
       episodeCount: epCount ?? _asInt(json['totalEpisodes']),
       subCount: subCount ?? _asInt(json['sub']),
       dubCount: dubCount ?? _asInt(json['dub']),
-      synopsis: _nonEmptyOrNull(json['description']?.toString() ?? json['synopsis']?.toString()),
+      synopsis: _nonEmptyOrNull(_firstNonEmpty([
+        json['description'],
+        json['synopsis'],
+        json['overview'],
+      ])),
       genres: genres,
     );
   }
@@ -140,13 +179,17 @@ class EpisodeItem {
       (title != null && title!.trim().isNotEmpty) ? title!.trim() : 'Episode $number';
 
   factory EpisodeItem.fromJson(Map<String, dynamic> json, int fallbackNumber) {
-    final numVal = _asInt(json['number']) ?? _asInt(json['episode']) ?? fallbackNumber;
+    final numVal = _asInt(json['number']) ??
+        _asInt(json['episode']) ??
+        _asInt(json['epNum']) ??
+        fallbackNumber;
+    final epUrl = _nonEmptyOrNull(_firstNonEmpty([json['url'], json['link'], json['href']]));
     return EpisodeItem(
-      id: _firstNonEmpty([json['episodeId'], json['id'], json['url'], '$numVal']),
+      id: _firstNonEmpty([json['episodeId'], json['episode_id'], json['id'], epUrl, '$numVal']),
       number: numVal,
-      title: _nonEmptyOrNull(json['title']?.toString() ?? json['name']?.toString()),
-      url: _nonEmptyOrNull(json['url']?.toString()),
-      isFiller: json['isFiller'] == true,
+      title: _nonEmptyOrNull(_firstNonEmpty([json['title'], json['name']])),
+      url: epUrl,
+      isFiller: json['isFiller'] == true || json['filler'] == true,
     );
   }
 }
@@ -191,8 +234,9 @@ class ServerEntry {
     return ServerEntry(
       id: _firstNonEmpty([json['serverId'], json['id'], json['name']]),
       name: _firstNonEmpty([json['name'], json['serverName'], json['server'], 'Server']),
-      type: _firstNonEmpty([json['type'], json['category'], fallbackType]).toLowerCase(),
-      embed: _nonEmptyOrNull(json['embed']?.toString() ?? json['url']?.toString()),
+      type: _firstNonEmpty([json['type'], json['category'], json['language'], fallbackType])
+          .toLowerCase(),
+      embed: _nonEmptyOrNull(_firstNonEmpty([json['embed'], json['url'], json['link']])),
       headers: rawHeaders is Map<String, dynamic> ? HeaderValidator.sanitize(rawHeaders) : const {},
     );
   }
@@ -316,7 +360,29 @@ int? _asInt(dynamic value) {
   if (value == null) return null;
   if (value is int) return value;
   if (value is double) return value.toInt();
-  return int.tryParse(value.toString());
+  final raw = value.toString().trim();
+  if (raw.isEmpty) return null;
+  final direct = int.tryParse(raw);
+  if (direct != null) return direct;
+  final digitsOnly = raw.replaceAll(RegExp(r'[^0-9]'), '');
+  return digitsOnly.isNotEmpty ? int.tryParse(digitsOnly) : null;
+}
+
+List<String> _parseStringList(dynamic value) {
+  if (value == null) return const [];
+  if (value is List) {
+    return value
+        .map((e) => e?.toString().trim() ?? '')
+        .where((s) => s.isNotEmpty)
+        .toList(growable: false);
+  }
+  final text = value.toString().trim();
+  if (text.isEmpty) return const [];
+  return text
+      .split(',')
+      .map((s) => s.trim())
+      .where((s) => s.isNotEmpty)
+      .toList(growable: false);
 }
 
 String _firstNonEmpty(List<dynamic> candidates) {
