@@ -1,41 +1,35 @@
-# AniSteam — Flutter
+# AniSteam (Flutter Rebuild of AniSteam-2)
 
-Flutter implementation for Android, using the existing **AniSteam-2** app as the functional reference.
+A complete Flutter rebuild of **AniSteam-2** focused on smooth 60/120fps performance, clean architecture, and a modern dark cinema UI.
 
-## Included features
-- Dark Material 3 interface with anime catalogue cards
-- Search across HiAnime and AnimeSalt, with source-mode selection
-- Anime details and episode lists
-- Stream selection, direct-media playback, and external player hand-off
-- Local watch history persisted on the device
-- Settings for Combined / HiAnime / AnimeSalt sources
-- Loading, empty, network-error, and retry states
+## Features
 
-## API
-The app is configured for `https://anisteam-api-sooty.vercel.app`. Uses the Python Flask API endpoints for HiAnime search, details, episodes, server resolution, and AnimeSalt search, details, episodes, and streams. The app does not bypass DRM, authentication, paywalls, CAPTCHA, or anti-bot controls.
+- **Provider-Backed Discovery (`HiAnime` & `AnimeSalt`)** — Hero featured carousel, Continue Watching shelf, Latest Episodes, Top Anime, and paginated Catalogue feeds.
+- **SWR Caching & Request Coalescing** — In-memory Stale-While-Revalidate cache with in-flight request deduplication and generation-token stale-response guards when switching providers or searching.
+- **Immersive Details & Episodes** — Collapsing hero `SliverAppBar`, metadata badges, expandable synopsis, searchable episode picker, and watchlist toggle.
+- **High-Performance Native Player** — `video_player` HLS/DASH/MP4 playback with protected header validation (CRLF rejection), fullscreen landscape toggle, `wakelock_plus` screen-awake lifecycle management, double-tap seek, and a scrollable side sheet for Episodes, Servers, Quality, and Audio/Sub tracks.
+- **Local Library & History** — Persistent Watchlist, Continue Watching progress, and Watch History via `shared_preferences`.
+- **Settings** — Default provider selection, runtime API base URL override, cache/history clearing, and playback defaults.
 
-## Build an APK
-1. Open the **Actions** tab.
-2. Choose **Build AniSteam APK**.
-3. Tap **Run workflow**.
-4. Wait for analysis, tests, and the release build.
-5. Download `AniSteam-Android-APK` from the successful run's artifacts.
+## Configuration
 
-The workflow creates Android platform files on the GitHub runner and uploads the release APK. The APK is available only after a successful workflow run.
+Override the API base URL at build time if needed:
 
+```bash
+flutter build apk --release --dart-define=ANISTEAM_API_BASE=https://your-api-instance.example
+```
 
-Native Android anime application foundation.
+## Running Tests & CI
 
-## Architecture
-- Kotlin + Gradle + Jetpack Compose
-- Source-policy gate before third-party integration
-- Repository layer for authorized providers
-- Media3 for permitted playback sources
-- No fake runtime API responses
+```bash
+flutter pub get
+flutter analyze
+flutter test
+flutter build apk --release
+```
 
-## Source safety
-A provider must be explicitly authorized for the intended automated access and playback integration before it is enabled. The app does not bypass CAPTCHA, DRM, authentication, paywalls, anti-bot controls, or other access restrictions.
+Every push and pull request to `main` runs `.github/workflows/flutter-apk.yml` to analyze, test, and build the Android APK artifact.
 
-## Build
-Open with Android Studio and run:
-./gradlew assembleDebug
+## Legal & Copyright Notice
+
+AniSteam does not host, store, or bundle any copyrighted media files or streams. It is strictly a client interface for user-configured API endpoints. Users are responsible for complying with applicable copyright laws and terms of service.
