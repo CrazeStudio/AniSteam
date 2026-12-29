@@ -1,5 +1,6 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import '../../core/config/api_config.dart';
 import '../../core/models/anime_models.dart';
 import '../../core/repo/anisteam_repository.dart';
 import '../../core/repo/library_store.dart';
@@ -33,9 +34,14 @@ class _DetailsScreenState extends State<DetailsScreen> {
   Future<void> _loadDetails() async {
     setState(() { _loading = true; _error = null; });
     try {
-      final details = await widget.repository.getDetails(provider: widget.initialItem.provider, animeId: widget.initialItem.id);
+      final details = await widget.repository.getDetails(item: widget.initialItem);
       if (!mounted) return;
       setState(() { _details = details; _loading = false; });
+
+      // Prefetch first HiAnime episode servers matching AniSteam-2 behavior.
+      if (!widget.initialItem.isAnimeSalt && details.episodes.isNotEmpty) {
+        widget.serverRepository.getServers(anime: details.anime, episode: details.episodes.first).ignore();
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() { _error = e.toString(); _loading = false; });
@@ -88,10 +94,33 @@ class _DetailsScreenState extends State<DetailsScreen> {
               ListenableBuilder(
                 listenable: widget.library,
                 builder: (_, __) {
-                  final saved = widget.library.isSaved(widget.initialItem.id);
-                  return IconButton(
-                    icon: Icon(saved ? Icons.bookmark_rounded : Icons.bookmark_outline_rounded, color: saved ? AppTheme.accent : Colors.white),
-                    onPressed: () => widget.library.toggleWatchlist(widget.initialItem),
+                  final status = widget.library.statusFor(widget.initialItem.id);
+                  return PopupMenuButton<String>(
+                    color: AppTheme.surfaceHigh,
+                    icon: Icon(status != null ? Icons.bookmark_rounded : Icons.bookmark_outline_rounded, color: status != null ? AppTheme.accent : Colors.white),
+                    onSelected: (val) {
+                      if (val == 'remove') {
+                        widget.library.removeFromWatchlist(widget.initialItem.id);
+                      } else {
+                        widget.library.setWatchStatus(widget.initialItem, WatchStatus.fromId(val));
+                      }
+                    },
+                    itemBuilder: (_) => [
+                      for (final st in WatchStatus.values)
+                        PopupMenuItem<String>(
+                          value: st.id,
+                          child: Row(children: [
+                            Icon(status == st ? Icons.check_circle_rounded : Icons.circle_outlined, size: 17, color: status == st ? AppTheme.accent : AppTheme.textSecondary),
+                            const SizedBox(width: 8),
+                            Text(st.label),
+                          ]),
+                        ),
+                      if (status != null)
+                        const PopupMenuItem<String>(
+                          value: 'remove',
+                          child: Text('Remove from My List', style: TextStyle(color: AppTheme.danger)),
+                        ),
+                    ],
                   );
                 },
               ),
@@ -105,16 +134,13 @@ class _DetailsScreenState extends State<DetailsScreen> {
                 children: [
                   Text(anime.title.isNotEmpty ? anime.title : widget.initialItem.title, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800, height: 1.15)),
                   const SizedBox(height: 10),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      if (anime.type != null) _metaChip(anime.type!),
-                      if (anime.status != null) _metaChip(anime.status!),
-                      if (anime.year != null) _metaChip(anime.year!),
-                      if (anime.rating != null) _metaChip('★ ${anime.rating!}'),
-                    ],
-                  ),
+                  Wrap(spacing: 8, runSpacing: 8, children: [
+                    if (anime.type != null) _metaChip(anime.type!),
+                    if (anime.status != null) _metaChip(anime.status!),
+                    if (anime.year != null) _metaChip(anime.year!),
+                    if (anime.rating != null) _metaChip('★ ${anime.rating!}'),
+                    _metaChip(anime.provider.label),
+                  ]),
                   const SizedBox(height: 16),
                   SizedBox(
                     width: double.infinity,

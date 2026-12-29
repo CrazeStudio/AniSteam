@@ -39,16 +39,60 @@ class _SettingsScreenState extends State<SettingsScreen> {
         body: ListView(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 110),
           children: [
-            _section('Provider'),
+            _section('API Source'),
             Card(
               child: Column(
-                children: AnimeProvider.values.map((p) => RadioListTile<AnimeProvider>(
-                  value: p,
-                  groupValue: widget.library.provider,
-                  activeColor: AppTheme.accent,
-                  title: Text(p.label),
-                  onChanged: (next) { if (next != null) widget.library.setProvider(next); },
-                )).toList(),
+                children: AnimeProvider.values
+                    .map((p) => RadioListTile<AnimeProvider>(
+                          value: p,
+                          groupValue: widget.library.provider,
+                          activeColor: AppTheme.accent,
+                          title: Text(p.label),
+                          onChanged: (next) {
+                            if (next != null) widget.library.setProvider(next);
+                          },
+                        ))
+                    .toList(),
+              ),
+            ),
+            const SizedBox(height: 18),
+            _section('Preferred Language'),
+            Card(
+              child: Row(
+                children: ['sub', 'dub'].map((lang) {
+                  final selected = widget.library.preferredLanguage == lang;
+                  return Expanded(
+                    child: InkWell(
+                      onTap: () => widget.library.setPreferredLanguage(lang),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: selected ? AppTheme.primary.withValues(alpha: 0.25) : Colors.transparent,
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Text(lang.toUpperCase(), style: TextStyle(fontWeight: FontWeight.w700, color: selected ? AppTheme.accent : AppTheme.textSecondary)),
+                      ),
+                    ),
+                  );
+                }).toList(),
+              ),
+            ),
+            const SizedBox(height: 18),
+            _section('Default Skip Interval'),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Wrap(
+                  spacing: 8,
+                  children: [5, 10, 15, 30]
+                      .map((sec) => ChoiceChip(
+                            label: Text('${sec}s'),
+                            selected: widget.library.defaultSkipSeconds == sec,
+                            onSelected: (_) => widget.library.setDefaultSkipSeconds(sec),
+                          ))
+                      .toList(),
+                ),
               ),
             ),
             const SizedBox(height: 18),
@@ -98,19 +142,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
               child: Column(children: [
                 ListTile(
                   leading: const Icon(Icons.cleaning_services_rounded, color: AppTheme.accent),
-                  title: const Text('Clear SWR cache'),
-                  subtitle: Text('${widget.repository.cacheEntryCount} cached entries'),
-                  onTap: () {
+                  title: const Text('Clear SWR & server cache'),
+                  subtitle: Text('${widget.repository.cacheEntryCount} feed entries cached'),
+                  onTap: () async {
                     widget.repository.clearCache();
-                    widget.serverRepository.clearCache();
+                    await widget.serverRepository.clearCache();
+                    if (!mounted) return;
                     setState(() {});
-                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Cache cleared.')));
+                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('All caches cleared.')));
                   },
                 ),
                 const Divider(height: 1, color: AppTheme.border),
                 ListTile(
                   leading: const Icon(Icons.delete_outline_rounded, color: AppTheme.danger),
-                  title: const Text('Clear watch history'),
+                  title: const Text('Clear watch history & stats'),
                   onTap: () async {
                     await widget.library.clearHistory();
                     if (!context.mounted) return;
@@ -121,7 +166,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
             const SizedBox(height: 22),
             const Text(
-              'AniSteam 2.0 (Flutter) does not host or bundle copyrighted media. All data is fetched from your configured API endpoint.',
+              'AniSteam 2.0 (Flutter) matches AniSteam-2 API routes and features without hosting or bundling copyrighted media.',
               textAlign: TextAlign.center,
               style: TextStyle(color: AppTheme.textSecondary, fontSize: 12),
             ),

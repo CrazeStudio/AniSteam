@@ -31,8 +31,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
   bool _showControls = true;
   bool _showSideSheet = false;
   bool _isFullscreen = false;
+  double _playbackSpeed = 1.0;
   String? _error;
+
   List<ServerEntry> _servers = const [];
+  final Set<String> _triedServerIds = {};
   ServerEntry? _selectedServer;
   List<PlaybackSource> _sources = const [];
   PlaybackSource? _selectedSource;
@@ -58,16 +61,22 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   Future<void> _loadEpisode() async {
     final ep = widget.episodes[_episodeIndex];
+    _triedServerIds.clear();
     setState(() { _loading = true; _error = null; _servers = const []; _sources = const []; _selectedServer = null; _selectedSource = null; });
     try {
-      final servers = await widget.serverRepository.getServers(provider: widget.anime.provider, episodeId: ep.id);
+      final servers = await widget.serverRepository.getServers(anime: widget.anime, episode: ep);
       if (!mounted) return;
       setState(() => _servers = servers);
       if (servers.isEmpty) {
         setState(() { _loading = false; _error = 'No playable servers found for this episode.'; });
         return;
       }
-      await _selectServer(servers.first);
+      final preferred = widget.library.preferredLanguage.toLowerCase();
+      final match = servers.firstWhere(
+        (s) => s.type.toLowerCase() == preferred,
+        orElse: () => servers.first,
+      );
+      await _selectServer(match);
     } catch (e) {
       if (!mounted) return;
       setState(() { _loading = false; _error = e.toString(); });
@@ -75,21 +84,35 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   Future<void> _selectServer(ServerEntry server) async {
-    final ep = widget.episodes[_episodeIndex];
+    _triedServerIds.add(server.id);
     setState(() { _selectedServer = server; _loading = true; _error = null; });
     try {
-      final sources = await widget.serverRepository.resolveSources(provider: widget.anime.provider, episodeId: ep.id, server: server);
+      final source = await widget.serverRepository.resolveServer(server: server);
       if (!mounted) return;
-      setState(() => _sources = sources);
-      if (sources.isEmpty) {
-        setState(() { _loading = false; _error = 'No streams returned by ${server.name}. Try another server.'; });
+      if (source.isEmbed) {
+        if (!_tryFallbackServer('Embedded ${source.provider} player is not directly playable natively; trying next server.')) {
+          setState(() { _loading = false; _error = 'This server returned an embed page (${source.provider}) without a direct stream.'; });
+        }
         return;
       }
-      await _playSource(sources.first);
+      setState(() => _sources = [source]);
+      await _playSource(source);
     } catch (e) {
       if (!mounted) return;
-      setState(() { _loading = false; _error = e.toString(); });
+      if (!_tryFallbackServer(e.toString())) {
+        setState(() { _loading = false; _error = e.toString(); });
+      }
     }
+  }
+
+  bool _tryFallbackServer(String reason) {
+    for (final s in _servers) {
+      if (!_triedServerIds.contains(s.id)) {
+        _selectServer(s);
+        return true;
+      }
+    }
+    return false;
   }
 
   Future<void> _playSource(PlaybackSource source) async {
@@ -101,6 +124,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     try {
       await controller.initialize();
       if (!mounted) { await controller.dispose(); return; }
+      await controller.setPlaybackSpeed(_playbackSpeed);
       if (previousPosition != null && previousPosition > Duration.zero) {
         await controller.seekTo(previousPosition);
       } else {
@@ -111,11 +135,16 @@ class _PlayerScreenState extends State<PlayerScreen> {
       }
       await controller.play();
       _scheduleHideControls();
-      _progressTimer = Timer.periodic(const Duration(seconds: 10), (_) => _saveProgressSnapshot());
+      _progressTimer = Timer.periodic(const Duration(seconds: 10), (_) {
+        _saveProgressSnapshot();
+        widget.library.addWatchSeconds(10);
+      });
       setState(() => _loading = false);
     } catch (e) {
       if (!mounted) return;
-      setState(() { _loading = false; _error = 'Playback failed: $e'; });
+      if (!_tryFallbackServer('Playback failed: $e')) {
+        setState(() { _loading = false; _error = 'Playback failed: $e'; });
+      }
     }
   }
 
@@ -131,6 +160,14 @@ class _PlayerScreenState extends State<PlayerScreen> {
       durationSeconds: controller.value.duration.inSeconds,
       updatedAtMillis: DateTime.now().millisecondsSinceEpoch,
     ));
+  }
+
+  void _cycleSpeed() {
+    const speeds = [0.75, 1.0, 1.25, 1.5, 2.0];
+    final nextIdx = (speeds.indexOf(_playbackSpeed) + 1) % speeds.length;
+    final next = speeds[nextIdx];
+    setState(() => _playbackSpeed = next);
+    _controller?.setPlaybackSpeed(next);
   }
 
   void _scheduleHideControls() {
@@ -161,6 +198,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
   Widget build(BuildContext context) {
     final ep = widget.episodes[_episodeIndex];
     final controller = _controller;
+    final skipDur = Duration(seconds: widget.library.defaultSkipSeconds);
+
     return Scaffold(
       backgroundColor: Colors.black,
       body: Stack(
@@ -192,7 +231,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
             PlayerControls(
               controller: controller,
               title: widget.anime.title,
-              subtitle: ep.displayTitle,
+              subtitle: '${ep.displayTitle} • ${_playbackSpeed}x',
               isFullscreen: _isFullscreen,
               hasNextEpisode: _episodeIndex < widget.episodes.length - 1,
               onBack: () => Navigator.of(context).pop(),
@@ -201,13 +240,25 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 setState(() {});
               },
               onSeekRelative: (delta) {
-                final target = controller.value.position + delta;
+                final adjusted = delta.isNegative ? -skipDur : skipDur;
+                final target = controller.value.position + adjusted;
                 controller.seekTo(target < Duration.zero ? Duration.zero : target);
                 _scheduleHideControls();
               },
               onToggleFullscreen: _toggleFullscreen,
               onOpenSideSheet: () => setState(() => _showSideSheet = true),
               onNextEpisode: () { _episodeIndex++; _loadEpisode(); },
+            ),
+          if (_showControls && controller != null && controller.value.isInitialized)
+            Positioned(
+              top: 12,
+              right: 54,
+              child: SafeArea(
+                child: TextButton(
+                  onPressed: _cycleSpeed,
+                  child: Text('${_playbackSpeed}x', style: const TextStyle(color: AppTheme.accent, fontWeight: FontWeight.w700)),
+                ),
+              ),
             ),
           if (_showSideSheet)
             Align(

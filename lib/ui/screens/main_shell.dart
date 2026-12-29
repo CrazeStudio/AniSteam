@@ -24,30 +24,69 @@ class _MainShellState extends State<MainShell> {
   @override
   Widget build(BuildContext context) {
     final pages = [
-      HomeScreen(repository: widget.repository, serverRepository: widget.serverRepository, library: widget.library),
+      HomeScreen(
+        repository: widget.repository,
+        serverRepository: widget.serverRepository,
+        library: widget.library,
+        onSeeAll: () => setState(() => _index = 1),
+      ),
       BrowseScreen(repository: widget.repository, serverRepository: widget.serverRepository, library: widget.library),
       LibraryScreen(repository: widget.repository, serverRepository: widget.serverRepository, library: widget.library),
       SettingsScreen(repository: widget.repository, serverRepository: widget.serverRepository, library: widget.library),
     ];
-    return Scaffold(
-      extendBody: true,
-      body: IndexedStack(index: _index, children: pages),
-      bottomNavigationBar: SafeArea(
-        minimum: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-        child: Container(
-          height: 64,
-          decoration: BoxDecoration(color: AppTheme.surface.withValues(alpha: 0.94), borderRadius: BorderRadius.circular(22), border: Border.all(color: AppTheme.border, width: 0.9)),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceAround,
-            children: [
-              _navItem(0, Icons.home_rounded, Icons.home_outlined, 'Home'),
-              _navItem(1, Icons.explore_rounded, Icons.explore_outlined, 'Browse'),
-              _navItem(2, Icons.bookmarks_rounded, Icons.bookmarks_outlined, 'Library'),
-              _navItem(3, Icons.settings_rounded, Icons.settings_outlined, 'Settings'),
-            ],
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final useRail = constraints.maxWidth >= 600;
+        if (useRail) {
+          return Scaffold(
+            body: Row(
+              children: [
+                NavigationRail(
+                  backgroundColor: AppTheme.surface,
+                  selectedIndex: _index,
+                  onDestinationSelected: (i) => setState(() => _index = i),
+                  labelType: NavigationRailLabelType.all,
+                  indicatorColor: AppTheme.primary.withValues(alpha: 0.25),
+                  destinations: const [
+                    NavigationRailDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home_rounded, color: AppTheme.accent), label: Text('Home')),
+                    NavigationRailDestination(icon: Icon(Icons.explore_outlined), selectedIcon: Icon(Icons.explore_rounded, color: AppTheme.accent), label: Text('Browse')),
+                    NavigationRailDestination(icon: Icon(Icons.bookmarks_outlined), selectedIcon: Icon(Icons.bookmarks_rounded, color: AppTheme.accent), label: Text('My List')),
+                    NavigationRailDestination(icon: Icon(Icons.settings_outlined), selectedIcon: Icon(Icons.settings_rounded, color: AppTheme.accent), label: Text('Settings')),
+                  ],
+                ),
+                const VerticalDivider(width: 1, color: AppTheme.border),
+                Expanded(child: IndexedStack(index: _index, children: pages)),
+              ],
+            ),
+          );
+        }
+
+        return Scaffold(
+          extendBody: true,
+          body: IndexedStack(index: _index, children: pages),
+          bottomNavigationBar: SafeArea(
+            minimum: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            child: Container(
+              height: 64,
+              decoration: BoxDecoration(
+                color: AppTheme.surface.withValues(alpha: 0.94),
+                borderRadius: BorderRadius.circular(22),
+                border: Border.all(color: AppTheme.border, width: 0.9),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceAround,
+                children: [
+                  _navItem(0, Icons.home_rounded, Icons.home_outlined, 'Home'),
+                  _navItem(1, Icons.explore_rounded, Icons.explore_outlined, 'Browse'),
+                  _navItem(2, Icons.bookmarks_rounded, Icons.bookmarks_outlined, 'My List'),
+                  _navItem(3, Icons.settings_rounded, Icons.settings_outlined, 'Settings'),
+                ],
+              ),
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 
