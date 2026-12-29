@@ -40,6 +40,13 @@ jobs:
             flutter create --platforms=android --org=com.crazestudio --project-name=anisteam .
           fi
 
+      - name: Ensure Android INTERNET permission
+        run: |
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
+          if ! grep -q "android.permission.INTERNET" "$MANIFEST"; then
+            sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>\n    <application|' "$MANIFEST"
+          fi
+
       - name: Install dependencies
         run: flutter pub get
 
@@ -52,7 +59,7 @@ jobs:
       - name: Build release APK
         run: |
           flutter build apk --release \
-            --dart-define=ANISTEAM_API_BASE=${{ vars.ANISTEAM_API_BASE || 'https://anisteam-api-sooty.vercel.app' }}
+            --dart-define=ANISTEAM_API_BASE=${{ vars.ANISTEAM_API_BASE || 'https://anisteam-api-theta.vercel.app' }}
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
