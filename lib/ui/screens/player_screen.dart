@@ -24,14 +24,14 @@ class PlayerScreen extends StatefulWidget {
     required this.episodes,
     required this.initialIndex,
     required this.serverRepository,
-    required this.library,
+    required this.library, this.initialServers,
   });
 
   final AnimeItem anime;
   final List<EpisodeItem> episodes;
   final int initialIndex;
   final ServerRepository serverRepository;
-  final LibraryStore library;
+  final LibraryStore library; final List<ServerEntry>? initialServers;
 
   @override
   State<PlayerScreen> createState() => _PlayerScreenState();
@@ -137,10 +137,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
       _pendingEmbedFallbackUrl = null;
     });
     try {
-      final servers = await widget.serverRepository.getServers(
+     final List<ServerEntry> servers; if (widget.initialServers != null && widget.initialServers!.isNotEmpty) { servers = widget.initialServers!; } else { servers = await widget.serverRepository.getServers(
         anime: widget.anime,
         episode: ep,
-      );
+      ); }
       if (!mounted) return;
       
       if (servers.isEmpty) {
