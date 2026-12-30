@@ -125,7 +125,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
         episode: ep,
       );
       if (!mounted) return;
-      setState(() => _servers = servers);
+      
       if (servers.isEmpty) {
         setState(() {
           _loading = false;
@@ -133,12 +133,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
         });
         return;
       }
-      final preferred = widget.library.preferredLanguage.toLowerCase();
-      final match = servers.firstWhere(
+      setState(() => _statusText = 'Checking ${servers.length} servers...'); final probed = await widget.serverRepository.probeAndFilterServers(servers); if (!mounted) return; setState(() => _servers = probed.working); if (probed.working.isEmpty) { setState(() { _loading = false; _error = probed.errors.isEmpty ? 'No working servers found for this episode.' : probed.errors.entries.map((e) => '${e.key}: ${e.value}').take(4).join('\n'); }); return; } final preferred = widget.library.preferredLanguage.toLowerCase();
+      final match = probed.working.firstWhere(
         (s) => s.type.toLowerCase() == preferred,
-        orElse: () => servers.first,
+        orElse: () => probed.working.first,
       );
-      await _selectServer(match);
+      final resolvedSources = probed.resolved[match.id]; if (resolvedSources != null && resolvedSources.isNotEmpty) { _triedServerIds.add(match.id); setState(() { _selectedServer = match; _sources = resolvedSources; }); await _playSource(resolvedSources.first, isQualitySwitch: false); } else { await _selectServer(match); }
     } catch (e) {
       if (!mounted) return;
       setState(() {
