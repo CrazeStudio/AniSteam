@@ -55,18 +55,14 @@ class _PlayerSideSheetState extends State<PlayerSideSheet> {
   @override
   Widget build(BuildContext context) {
     return ClipRRect(
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
       child: BackdropFilter(
         filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
         child: Container(
-          width: 320,
+          width: MediaQuery.sizeOf(context).width < 600 ? double.infinity : 320,
           decoration: BoxDecoration(
-            color: AppTheme.bg.withValues(alpha: 0.78),
-            border: Border(
-              left: BorderSide(
-                color: AppTheme.primary.withValues(alpha: 0.35),
-                width: 1.0,
-              ),
-            ),
+            color: AppTheme.bg.withValues(alpha: 0.96),
+            border: Border.all(color: AppTheme.border, width: 0.8),
             boxShadow: [
               BoxShadow(
                 color: Colors.black.withValues(alpha: 0.55),
