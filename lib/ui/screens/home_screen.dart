@@ -143,12 +143,7 @@ class _HomeScreenState extends State<HomeScreen> {
             floating: true,
             backgroundColor: AppTheme.bg.withValues(alpha: 0.7),
             title: Row(children: [
-              Container(
-                width: 30,
-                height: 30,
-                decoration: BoxDecoration(gradient: AppTheme.primaryGradient, borderRadius: BorderRadius.circular(9)),
-                child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 20),
-              ),
+              ClipRRect(borderRadius: BorderRadius.circular(9), child: Image.asset('assets/icon/anisteam-oled-icon.png', width: 32, height: 32, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Container(width: 32, height: 32, decoration: BoxDecoration(gradient: AppTheme.primaryGradient, borderRadius: BorderRadius.circular(9)), child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 20)))),
               const SizedBox(width: 9),
               const Text('ANISTEAM', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, letterSpacing: 1.4)),
             ]),
