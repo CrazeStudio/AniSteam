@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:ui';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
@@ -10,8 +12,18 @@ import '../theme/app_theme.dart';
 import '../widgets/player_controls.dart';
 import '../widgets/player_side_sheet.dart';
 
+enum _VideoFitMode { fit, fill, wide16x9 }
+
 class PlayerScreen extends StatefulWidget {
-  const PlayerScreen({super.key, required this.anime, required this.episodes, required this.initialIndex, required this.serverRepository, required this.library});
+  const PlayerScreen({
+    super.key,
+    required this.anime,
+    required this.episodes,
+    required this.initialIndex,
+    required this.serverRepository,
+    required this.library,
+  });
+
   final AnimeItem anime;
   final List<EpisodeItem> episodes;
   final int initialIndex;
@@ -27,18 +39,34 @@ class _PlayerScreenState extends State<PlayerScreen> {
   VideoPlayerController? _controller;
   Timer? _hideTimer;
   Timer? _progressTimer;
+  Timer? _rippleTimer;
+
   bool _loading = true;
   bool _showControls = true;
   bool _showSideSheet = false;
+  int _sideSheetTab = 0;
   bool _isFullscreen = false;
+  bool _isLocked = false;
+  bool _autoAdvancing = false;
   double _playbackSpeed = 1.0;
+  _VideoFitMode _fitMode = _VideoFitMode.fit;
+  String _statusText = 'Loading servers...';
   String? _error;
+
+  String? _seekRippleLabel;
+  bool _seekRippleLeft = false;
 
   List<ServerEntry> _servers = const [];
   final Set<String> _triedServerIds = {};
   ServerEntry? _selectedServer;
   List<PlaybackSource> _sources = const [];
   PlaybackSource? _selectedSource;
+
+  String get _fitLabel => switch (_fitMode) {
+        _VideoFitMode.fit => 'Fit',
+        _VideoFitMode.fill => 'Fill',
+        _VideoFitMode.wide16x9 => '16:9',
+      };
 
   @override
   void initState() {
@@ -52,23 +80,57 @@ class _PlayerScreenState extends State<PlayerScreen> {
   void dispose() {
     _hideTimer?.cancel();
     _progressTimer?.cancel();
+    _rippleTimer?.cancel();
     _saveProgressSnapshot();
+    _controller?.removeListener(_handleControllerTick);
     _controller?.dispose();
     WakelockPlus.disable();
     _exitFullscreenSystemUi();
     super.dispose();
   }
 
+  void _handleControllerTick() {
+    final controller = _controller;
+    if (controller == null || !controller.value.isInitialized) return;
+    if (_autoAdvancing || !widget.library.autoplayNext) return;
+    final hasNext = _episodeIndex < widget.episodes.length - 1;
+    if (!hasNext) return;
+    final duration = controller.value.duration;
+    final position = controller.value.position;
+    if (duration > const Duration(seconds: 5) &&
+        position >= duration - const Duration(seconds: 1)) {
+      _autoAdvancing = true;
+      _saveProgressSnapshot();
+      _episodeIndex++;
+      _loadEpisode();
+    }
+  }
+
   Future<void> _loadEpisode() async {
     final ep = widget.episodes[_episodeIndex];
     _triedServerIds.clear();
-    setState(() { _loading = true; _error = null; _servers = const []; _sources = const []; _selectedServer = null; _selectedSource = null; });
+    _autoAdvancing = false;
+    setState(() {
+      _loading = true;
+      _statusText = 'Loading servers...';
+      _error = null;
+      _servers = const [];
+      _sources = const [];
+      _selectedServer = null;
+      _selectedSource = null;
+    });
     try {
-      final servers = await widget.serverRepository.getServers(anime: widget.anime, episode: ep);
+      final servers = await widget.serverRepository.getServers(
+        anime: widget.anime,
+        episode: ep,
+      );
       if (!mounted) return;
       setState(() => _servers = servers);
       if (servers.isEmpty) {
-        setState(() { _loading = false; _error = 'No playable servers found for this episode.'; });
+        setState(() {
+          _loading = false;
+          _error = 'No playable servers found for this episode.';
+        });
         return;
       }
       final preferred = widget.library.preferredLanguage.toLowerCase();
@@ -79,28 +141,47 @@ class _PlayerScreenState extends State<PlayerScreen> {
       await _selectServer(match);
     } catch (e) {
       if (!mounted) return;
-      setState(() { _loading = false; _error = e.toString(); });
+      setState(() {
+        _loading = false;
+        _error = e.toString();
+      });
     }
   }
 
   Future<void> _selectServer(ServerEntry server) async {
     _triedServerIds.add(server.id);
-    setState(() { _selectedServer = server; _loading = true; _error = null; });
+    setState(() {
+      _selectedServer = server;
+      _loading = true;
+      _statusText = 'Resolving ${server.name}...';
+      _error = null;
+    });
     try {
-      final source = await widget.serverRepository.resolveServer(server: server);
+      final allSources =
+          await widget.serverRepository.resolveServerQualities(server: server);
       if (!mounted) return;
-      if (source.isEmbed) {
-        if (!_tryFallbackServer('Embedded ${source.provider} player is not directly playable natively; trying next server.')) {
-          setState(() { _loading = false; _error = 'This server returned an embed page (${source.provider}) without a direct stream.'; });
+      final playable = allSources.where((s) => !s.isEmbed).toList();
+      if (playable.isEmpty) {
+        final provider = allSources.isNotEmpty ? allSources.first.provider : server.name;
+        if (!_tryFallbackServer(
+            'Embedded $provider player is not directly playable natively; trying next server.')) {
+          setState(() {
+            _loading = false;
+            _error =
+                'This server returned an embed page ($provider) without a direct stream.';
+          });
         }
         return;
       }
-      setState(() => _sources = [source]);
-      await _playSource(source);
+      setState(() => _sources = playable);
+      await _playSource(playable.first, isQualitySwitch: false);
     } catch (e) {
       if (!mounted) return;
       if (!_tryFallbackServer(e.toString())) {
-        setState(() { _loading = false; _error = e.toString(); });
+        setState(() {
+          _loading = false;
+          _error = e.toString();
+        });
       }
     }
   }
@@ -115,25 +196,53 @@ class _PlayerScreenState extends State<PlayerScreen> {
     return false;
   }
 
-  Future<void> _playSource(PlaybackSource source) async {
-    final previousPosition = _controller?.value.position;
-    await _controller?.dispose();
+  Future<void> _playSource(
+    PlaybackSource source, {
+    bool isQualitySwitch = true,
+  }) async {
+    final oldController = _controller;
+    final previousPosition = oldController?.value.position;
+    final wasPlaying = oldController?.value.isPlaying ?? true;
+
+    oldController?.removeListener(_handleControllerTick);
     _progressTimer?.cancel();
-    final controller = VideoPlayerController.networkUrl(Uri.parse(source.url), httpHeaders: source.headers);
-    setState(() { _selectedSource = source; _controller = controller; _loading = true; _error = null; });
+    await oldController?.dispose();
+
+    final controller = VideoPlayerController.networkUrl(
+      Uri.parse(source.url),
+      httpHeaders: source.headers,
+    );
+    setState(() {
+      _selectedSource = source;
+      _controller = controller;
+      _loading = true;
+      _statusText = isQualitySwitch
+          ? 'Switching to ${source.quality}...'
+          : 'Preparing first frame...';
+      _error = null;
+    });
+
     try {
       await controller.initialize();
-      if (!mounted) { await controller.dispose(); return; }
+      if (!mounted) {
+        await controller.dispose();
+        return;
+      }
       await controller.setPlaybackSpeed(_playbackSpeed);
       if (previousPosition != null && previousPosition > Duration.zero) {
         await controller.seekTo(previousPosition);
       } else {
         final saved = widget.library.progressFor(widget.anime.id);
-        if (saved != null && saved.episodeId == widget.episodes[_episodeIndex].id && saved.positionSeconds > 5) {
+        if (saved != null &&
+            saved.episodeId == widget.episodes[_episodeIndex].id &&
+            saved.positionSeconds > 5) {
           await controller.seekTo(Duration(seconds: saved.positionSeconds));
         }
       }
-      await controller.play();
+      controller.addListener(_handleControllerTick);
+      if (wasPlaying || !isQualitySwitch) {
+        await controller.play();
+      }
       _scheduleHideControls();
       _progressTimer = Timer.periodic(const Duration(seconds: 10), (_) {
         _saveProgressSnapshot();
@@ -143,7 +252,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
     } catch (e) {
       if (!mounted) return;
       if (!_tryFallbackServer('Playback failed: $e')) {
-        setState(() { _loading = false; _error = 'Playback failed: $e'; });
+        setState(() {
+          _loading = false;
+          _error = 'Playback failed: $e';
+        });
       }
     }
   }
@@ -168,22 +280,71 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final next = speeds[nextIdx];
     setState(() => _playbackSpeed = next);
     _controller?.setPlaybackSpeed(next);
+    _scheduleHideControls();
+  }
+
+  void _cycleFit() {
+    setState(() {
+      _fitMode = switch (_fitMode) {
+        _VideoFitMode.fit => _VideoFitMode.fill,
+        _VideoFitMode.fill => _VideoFitMode.wide16x9,
+        _VideoFitMode.wide16x9 => _VideoFitMode.fit,
+      };
+    });
+    _scheduleHideControls();
+  }
+
+  void _openSideSheet(int tab) {
+    _hideTimer?.cancel();
+    setState(() {
+      _sideSheetTab = tab;
+      _showSideSheet = true;
+    });
   }
 
   void _scheduleHideControls() {
     _hideTimer?.cancel();
     _hideTimer = Timer(const Duration(seconds: 4), () {
-      if (mounted && (_controller?.value.isPlaying ?? false) && !_showSideSheet) {
+      if (mounted &&
+          (_controller?.value.isPlaying ?? false) &&
+          !_showSideSheet &&
+          !_isLocked) {
         setState(() => _showControls = false);
       }
     });
+  }
+
+  void _seekRelative(Duration delta, {bool showRipple = false}) {
+    final controller = _controller;
+    if (controller == null || !controller.value.isInitialized) return;
+    final target = controller.value.position + delta;
+    final duration = controller.value.duration;
+    final clamped = target < Duration.zero
+        ? Duration.zero
+        : (duration > Duration.zero && target > duration ? duration : target);
+    controller.seekTo(clamped);
+    if (showRipple) {
+      final secs = delta.inSeconds.abs();
+      _rippleTimer?.cancel();
+      setState(() {
+        _seekRippleLeft = delta.isNegative;
+        _seekRippleLabel = delta.isNegative ? '-${secs}s' : '+${secs}s';
+      });
+      _rippleTimer = Timer(const Duration(milliseconds: 700), () {
+        if (mounted) setState(() => _seekRippleLabel = null);
+      });
+    }
+    _scheduleHideControls();
   }
 
   void _toggleFullscreen() {
     setState(() => _isFullscreen = !_isFullscreen);
     if (_isFullscreen) {
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-      SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
+      SystemChrome.setPreferredOrientations([
+        DeviceOrientation.landscapeLeft,
+        DeviceOrientation.landscapeRight,
+      ]);
     } else {
       _exitFullscreenSystemUi();
     }
@@ -194,86 +355,431 @@ class _PlayerScreenState extends State<PlayerScreen> {
     SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   }
 
+  Widget _buildBackdrop() {
+    final posterUrl = (widget.anime.banner != null &&
+            widget.anime.banner!.trim().isNotEmpty)
+        ? widget.anime.banner!
+        : widget.anime.poster;
+
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        if (posterUrl.trim().isNotEmpty)
+          CachedNetworkImage(
+            imageUrl: posterUrl,
+            fit: BoxFit.cover,
+            errorWidget: (_, __, ___) => const ColoredBox(color: AppTheme.bg),
+          )
+        else
+          const ColoredBox(color: AppTheme.bg),
+        BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+          child: const DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: RadialGradient(
+                center: Alignment.center,
+                radius: 1.1,
+                colors: [
+                  Color(0x66060608),
+                  Color(0xCC060608),
+                  Color(0xF2060608),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildVideoSurface(VideoPlayerController controller) {
+    final size = controller.value.size;
+    final videoWidget = VideoPlayer(controller);
+
+    return switch (_fitMode) {
+      _VideoFitMode.fit => Center(
+          child: AspectRatio(
+            aspectRatio: controller.value.aspectRatio,
+            child: videoWidget,
+          ),
+        ),
+      _VideoFitMode.fill => SizedBox.expand(
+          child: FittedBox(
+            fit: BoxFit.cover,
+            clipBehavior: Clip.hardEdge,
+            child: SizedBox(
+              width: size.width > 0 ? size.width : 1280,
+              height: size.height > 0 ? size.height : 720,
+              child: videoWidget,
+            ),
+          ),
+        ),
+      _VideoFitMode.wide16x9 => Center(
+          child: AspectRatio(
+            aspectRatio: 16 / 9,
+            child: FittedBox(
+              fit: BoxFit.cover,
+              clipBehavior: Clip.hardEdge,
+              child: SizedBox(
+                width: size.width > 0 ? size.width : 1280,
+                height: size.height > 0 ? size.height : 720,
+                child: videoWidget,
+              ),
+            ),
+          ),
+        ),
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     final ep = widget.episodes[_episodeIndex];
     final controller = _controller;
-    final skipDur = Duration(seconds: widget.library.defaultSkipSeconds);
+    final initialized = controller != null && controller.value.isInitialized;
+    final skipSeconds = widget.library.defaultSkipSeconds;
+    final skipDur = Duration(seconds: skipSeconds);
 
     return Scaffold(
       backgroundColor: Colors.black,
       body: Stack(
         fit: StackFit.expand,
         children: [
-          GestureDetector(
-            onTap: () { setState(() => _showControls = !_showControls); if (_showControls) _scheduleHideControls(); },
-            child: Center(
-              child: controller != null && controller.value.isInitialized
-                  ? AspectRatio(aspectRatio: controller.value.aspectRatio, child: VideoPlayer(controller))
-                  : const SizedBox.shrink(),
-            ),
+          // Always render blurred poster/banner backdrop for zero black flash
+          _buildBackdrop(),
+
+          // Fade in real decoded first frame smoothly
+          AnimatedOpacity(
+            opacity: initialized ? 1.0 : 0.0,
+            duration: const Duration(milliseconds: 260),
+            curve: Curves.easeOut,
+            child: initialized
+                ? _buildVideoSurface(controller)
+                : const SizedBox.shrink(),
           ),
-          if (_loading) const Center(child: CircularProgressIndicator(color: AppTheme.accent)),
+
+          // Gesture layer (tap to toggle HUD, double-tap left/right to seek)
+          if (!_isLocked)
+            Positioned.fill(
+              child: Row(
+                children: [
+                  Expanded(
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.translucent,
+                      onTap: () {
+                        setState(() => _showControls = !_showControls);
+                        if (_showControls) _scheduleHideControls();
+                      },
+                      onDoubleTap: () => _seekRelative(-skipDur, showRipple: true),
+                    ),
+                  ),
+                  Expanded(
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.translucent,
+                      onTap: () {
+                        setState(() => _showControls = !_showControls);
+                        if (_showControls) _scheduleHideControls();
+                      },
+                      onDoubleTap: () => _seekRelative(skipDur, showRipple: true),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+          // Double-tap seek ripple indicator
+          if (_seekRippleLabel != null)
+            Align(
+              alignment: _seekRippleLeft
+                  ? const Alignment(-0.55, 0.0)
+                  : const Alignment(0.55, 0.0),
+              child: IgnorePointer(
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 12,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppTheme.bg.withValues(alpha: 0.72),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(
+                      color: AppTheme.primary.withValues(alpha: 0.65),
+                      width: 1.0,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: AppTheme.primary.withValues(alpha: 0.35),
+                        blurRadius: 18,
+                      ),
+                    ],
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        _seekRippleLeft
+                            ? Icons.fast_rewind_rounded
+                            : Icons.fast_forward_rounded,
+                        color: Colors.white,
+                        size: 22,
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        _seekRippleLabel!,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+
+          // Frosted glass live stage loading pill
+          if (_loading)
+            Center(
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(999),
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 18,
+                      vertical: 12,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppTheme.bg.withValues(alpha: 0.68),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                        color: AppTheme.primary.withValues(alpha: 0.45),
+                        width: 0.9,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: AppTheme.primary.withValues(alpha: 0.25),
+                          blurRadius: 20,
+                        ),
+                      ],
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.2,
+                            color: AppTheme.primarySoft,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Flexible(
+                          child: Text(
+                            _statusText,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+
+          // Error overlay
           if (_error != null && !_loading)
             Center(
               child: Padding(
                 padding: const EdgeInsets.all(24),
-                child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  const Icon(Icons.error_outline_rounded, color: AppTheme.danger, size: 42),
-                  const SizedBox(height: 10),
-                  Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70)),
-                  const SizedBox(height: 12),
-                  FilledButton(onPressed: _loadEpisode, child: const Text('Retry')),
-                ]),
-              ),
-            ),
-          if (_showControls && controller != null && controller.value.isInitialized)
-            PlayerControls(
-              controller: controller,
-              title: widget.anime.title,
-              subtitle: '${ep.displayTitle} • ${_playbackSpeed}x',
-              isFullscreen: _isFullscreen,
-              hasNextEpisode: _episodeIndex < widget.episodes.length - 1,
-              onBack: () => Navigator.of(context).pop(),
-              onTogglePlay: () {
-                if (controller.value.isPlaying) { controller.pause(); } else { controller.play(); _scheduleHideControls(); }
-                setState(() {});
-              },
-              onSeekRelative: (delta) {
-                final adjusted = delta.isNegative ? -skipDur : skipDur;
-                final target = controller.value.position + adjusted;
-                controller.seekTo(target < Duration.zero ? Duration.zero : target);
-                _scheduleHideControls();
-              },
-              onToggleFullscreen: _toggleFullscreen,
-              onOpenSideSheet: () => setState(() => _showSideSheet = true),
-              onNextEpisode: () { _episodeIndex++; _loadEpisode(); },
-            ),
-          if (_showControls && controller != null && controller.value.isInitialized)
-            Positioned(
-              top: 12,
-              right: 54,
-              child: SafeArea(
-                child: TextButton(
-                  onPressed: _cycleSpeed,
-                  child: Text('${_playbackSpeed}x', style: const TextStyle(color: AppTheme.accent, fontWeight: FontWeight.w700)),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(20),
+                  child: BackdropFilter(
+                    filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+                    child: Container(
+                      padding: const EdgeInsets.all(22),
+                      decoration: BoxDecoration(
+                        color: AppTheme.bg.withValues(alpha: 0.8),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
+                          color: AppTheme.danger.withValues(alpha: 0.45),
+                        ),
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.error_outline_rounded,
+                            color: AppTheme.danger,
+                            size: 40,
+                          ),
+                          const SizedBox(height: 10),
+                          Text(
+                            _error!,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(color: Colors.white70),
+                          ),
+                          const SizedBox(height: 14),
+                          FilledButton(
+                            onPressed: _loadEpisode,
+                            child: const Text('Retry'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ),
-          if (_showSideSheet)
+
+          // Screen lock mode floating unlock pill
+          if (_isLocked)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 24,
+              child: SafeArea(
+                child: Center(
+                  child: Material(
+                    color: AppTheme.bg.withValues(alpha: 0.78),
+                    borderRadius: BorderRadius.circular(999),
+                    child: InkWell(
+                      onTap: () {
+                        setState(() {
+                          _isLocked = false;
+                          _showControls = true;
+                        });
+                        _scheduleHideControls();
+                      },
+                      borderRadius: BorderRadius.circular(999),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 10,
+                        ),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                            color: AppTheme.primary.withValues(alpha: 0.65),
+                            width: 1.0,
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: AppTheme.primary.withValues(alpha: 0.3),
+                              blurRadius: 16,
+                            ),
+                          ],
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.lock_rounded,
+                              color: AppTheme.primarySoft,
+                              size: 18,
+                            ),
+                            SizedBox(width: 8),
+                            Text(
+                              'Tap to unlock',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+
+          // Cinema HUD Controls
+          if (!_isLocked && _showControls && initialized)
+            PlayerControls(
+              controller: controller,
+              title: widget.anime.title,
+              subtitle: ep.displayTitle,
+              serverLabel: _selectedServer?.name,
+              isFullscreen: _isFullscreen,
+              hasNextEpisode: _episodeIndex < widget.episodes.length - 1,
+              playbackSpeed: _playbackSpeed,
+              qualityLabel: _selectedSource?.quality ?? 'Auto',
+              fitLabel: _fitLabel,
+              skipSeconds: skipSeconds,
+              onBack: () => Navigator.of(context).pop(),
+              onTogglePlay: () {
+                if (controller.value.isPlaying) {
+                  controller.pause();
+                } else {
+                  controller.play();
+                  _scheduleHideControls();
+                }
+                setState(() {});
+              },
+              onSeekRelative: (delta) => _seekRelative(delta),
+              onToggleFullscreen: _toggleFullscreen,
+              onOpenSideSheet: () => _openSideSheet(0),
+              onOpenQuality: () => _openSideSheet(2),
+              onCycleSpeed: _cycleSpeed,
+              onCycleFit: _cycleFit,
+              onLockControls: () {
+                _hideTimer?.cancel();
+                setState(() {
+                  _isLocked = true;
+                  _showControls = false;
+                  _showSideSheet = false;
+                });
+              },
+              onNextEpisode: () {
+                _saveProgressSnapshot();
+                _episodeIndex++;
+                _loadEpisode();
+              },
+            ),
+
+          // Frosted-glass Side Sheet
+          if (_showSideSheet && !_isLocked)
             Align(
               alignment: Alignment.centerRight,
               child: PlayerSideSheet(
+                initialTab: _sideSheetTab,
                 episodes: widget.episodes,
                 currentEpisodeIndex: _episodeIndex,
                 servers: _servers,
                 selectedServer: _selectedServer,
                 sources: _sources,
                 selectedSource: _selectedSource,
-                onEpisodeSelected: (idx) { setState(() { _showSideSheet = false; _episodeIndex = idx; }); _loadEpisode(); },
-                onServerSelected: (s) { setState(() => _showSideSheet = false); _selectServer(s); },
-                onSourceSelected: (src) { setState(() => _showSideSheet = false); _playSource(src); },
-                onClose: () => setState(() => _showSideSheet = false),
+                onEpisodeSelected: (idx) {
+                  setState(() {
+                    _showSideSheet = false;
+                    _episodeIndex = idx;
+                  });
+                  _saveProgressSnapshot();
+                  _loadEpisode();
+                },
+                onServerSelected: (s) {
+                  setState(() => _showSideSheet = false);
+                  _selectServer(s);
+                },
+                onSourceSelected: (src) {
+                  setState(() => _showSideSheet = false);
+                  _playSource(src, isQualitySwitch: true);
+                },
+                onClose: () {
+                  setState(() => _showSideSheet = false);
+                  _scheduleHideControls();
+                },
               ),
             ),
         ],
