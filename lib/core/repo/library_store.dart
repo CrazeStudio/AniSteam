@@ -32,6 +32,7 @@ class LibraryStore extends ChangeNotifier {
   int _totalWatchSeconds = 0;
   bool _keepScreenAwake = true;
   bool _autoplayNext = true;
+  bool _initialized = false;
 
   List<WatchlistEntry> get watchlistEntries => List.unmodifiable(_watchlistEntries);
   List<AnimeItem> get watchlist => _watchlistEntries.map((e) => e.anime).toList(growable: false);
@@ -44,22 +45,35 @@ class LibraryStore extends ChangeNotifier {
   int get totalWatchSeconds => _totalWatchSeconds;
   bool get keepScreenAwake => _keepScreenAwake;
   bool get autoplayNext => _autoplayNext;
+  bool get isInitialized => _initialized;
 
   Future<void> init() async {
-    _prefs = await SharedPreferences.getInstance();
-    _provider = AnimeProvider.fromId(_prefs?.getString(_kProvider));
-    _apiBaseOverride = _prefs?.getString(_kApiBase) ?? '';
-    if (_apiBaseOverride.isNotEmpty) ApiConfig.setRuntimeBaseUrl(_apiBaseOverride);
-    _preferredLanguage = _prefs?.getString(_kPreferredLang) ?? 'sub';
-    _defaultSkipSeconds = _prefs?.getInt(_kSkipSeconds) ?? 10;
-    _totalWatchSeconds = _prefs?.getInt(_kTotalWatchSeconds) ?? 0;
-    _keepScreenAwake = _prefs?.getBool(_kKeepScreenAwake) ?? true;
-    _autoplayNext = _prefs?.getBool(_kAutoplayNext) ?? true;
-    _watchlistEntries = _decodeList(_prefs?.getString(_kWatchlist), (m) => WatchlistEntry.fromJson(m));
-    _history = _decodeList(_prefs?.getString(_kProgress), (m) => WatchProgress.fromJson(m))
-      ..sort((a, b) => b.updatedAtMillis.compareTo(a.updatedAtMillis));
-    _recentSearches = _prefs?.getStringList(_kRecentSearches) ?? const [];
-    notifyListeners();
+    try {
+      _prefs = await SharedPreferences.getInstance();
+      _provider = AnimeProvider.fromId(_prefs?.getString(_kProvider));
+      var savedBase = (_prefs?.getString(_kApiBase) ?? '').trim();
+      if (savedBase.toLowerCase().contains('anisteam-api-sooty.vercel.app')) {
+        savedBase = '';
+        await _prefs?.remove(_kApiBase);
+        ApiConfig.setRuntimeBaseUrl(null);
+      }
+      _apiBaseOverride = savedBase;
+      if (_apiBaseOverride.isNotEmpty) {
+        ApiConfig.setRuntimeBaseUrl(_apiBaseOverride);
+      }
+      _preferredLanguage = _prefs?.getString(_kPreferredLang) ?? 'sub';
+      _defaultSkipSeconds = _prefs?.getInt(_kSkipSeconds) ?? 10;
+      _totalWatchSeconds = _prefs?.getInt(_kTotalWatchSeconds) ?? 0;
+      _keepScreenAwake = _prefs?.getBool(_kKeepScreenAwake) ?? true;
+      _autoplayNext = _prefs?.getBool(_kAutoplayNext) ?? true;
+      _watchlistEntries = _decodeList(_prefs?.getString(_kWatchlist), (m) => WatchlistEntry.fromJson(m));
+      _history = _decodeList(_prefs?.getString(_kProgress), (m) => WatchProgress.fromJson(m))
+        ..sort((a, b) => b.updatedAtMillis.compareTo(a.updatedAtMillis));
+      _recentSearches = _prefs?.getStringList(_kRecentSearches) ?? const [];
+    } finally {
+      _initialized = true;
+      notifyListeners();
+    }
   }
 
   WatchStatus? statusFor(String animeId) {
