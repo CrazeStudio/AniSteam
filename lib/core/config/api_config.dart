@@ -39,6 +39,38 @@ class ApiConfig {
   static const Duration resolveCacheTtl = Duration(minutes: 2);
 }
 
+/// Runtime & build-time configuration for Mission-Movie API.
+class MovieApiConfig {
+  const MovieApiConfig._();
+
+  static const String _envBaseUrl = String.fromEnvironment(
+    'MOVIE_API_BASE',
+    defaultValue: 'https://mission-movie-olive.vercel.app',
+  );
+
+  static String _runtimeBaseUrl = _envBaseUrl;
+
+  static String get baseUrl => _normalize(_runtimeBaseUrl);
+
+  static void setRuntimeBaseUrl(String? url) {
+    if (url == null || url.trim().isEmpty) {
+      _runtimeBaseUrl = _envBaseUrl;
+      return;
+    }
+    _runtimeBaseUrl = _normalize(url);
+  }
+
+  static String _normalize(String raw) {
+    var trimmed = raw.trim();
+    while (trimmed.endsWith('/')) {
+      trimmed = trimmed.substring(0, trimmed.length - 1);
+    }
+    return trimmed;
+  }
+
+  static const Duration callTimeout = Duration(seconds: 18);
+}
+
 /// API source filter matching AniSteam-2 (`all`, `hianime`, `animesalt`).
 enum AnimeProvider {
   all('all', 'All Providers'),
