@@ -1,5 +1,6 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../core/api/mission_movie_api.dart';
 import '../../core/api/playback_quality_resolver.dart';
 import '../../core/models/anime_models.dart';
@@ -28,10 +29,13 @@ class MovieDetailsScreen extends StatefulWidget {
 
 class _MovieDetailsScreenState extends State<MovieDetailsScreen> {
   MovieDetails? _details;
+  List<MovieEpisode> _episodes = const [];
   List<MoviePlayerCandidate> _candidates = const [];
   bool _loadingDetails = true;
+  bool _loadingEpisodes = false;
   bool _loadingProviders = true;
   String? _detailsError;
+  String? _episodesError;
   String? _providersError;
   String? _extractingProvider;
   String? _inlineNotice;
@@ -45,10 +49,27 @@ class _MovieDetailsScreenState extends State<MovieDetailsScreen> {
     return count > 0 ? count : 1;
   }
 
+  List<MovieSeason> get _seasonOptions {
+    final seasons = _details?.seasons ?? const <MovieSeason>[];
+    final valid = seasons.where((s) => s.seasonNumber > 0).toList();
+    if (valid.isNotEmpty) return valid;
+    return List.generate(
+      _maxSeasons,
+      (i) => MovieSeason(
+        seasonNumber: i + 1,
+        name: 'Season ${i + 1}',
+        episodeCount: 0,
+      ),
+    );
+  }
+
   @override
   void initState() {
     super.initState();
     _loadDetails();
+    if (widget.initialItem.isTv) {
+      _loadEpisodes();
+    }
     _loadCandidates();
   }
 
@@ -67,11 +88,48 @@ class _MovieDetailsScreenState extends State<MovieDetailsScreen> {
         _details = result;
         _loadingDetails = false;
       });
+      if (result.item.isTv) {
+        final seasonOpts = _seasonOptions;
+        if (seasonOpts.isNotEmpty &&
+            !seasonOpts.any((s) => s.seasonNumber == _season)) {
+          _season = seasonOpts.first.seasonNumber;
+          _episode = 1;
+        }
+        _loadEpisodes();
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _detailsError = e.toString();
         _loadingDetails = false;
+      });
+    }
+  }
+
+  Future<void> _loadEpisodes() async {
+    setState(() {
+      _loadingEpisodes = true;
+      _episodesError = null;
+    });
+    try {
+      final list = await widget.api.episodes(
+        id: _item.id,
+        season: _season,
+      );
+      if (!mounted) return;
+      setState(() {
+        _episodes = list;
+        _loadingEpisodes = false;
+        if (list.isNotEmpty &&
+            !list.any((ep) => ep.episodeNumber == _episode)) {
+          _episode = list.first.episodeNumber;
+        }
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _episodesError = e.toString();
+        _loadingEpisodes = false;
       });
     }
   }
@@ -89,10 +147,21 @@ class _MovieDetailsScreenState extends State<MovieDetailsScreen> {
         type: widget.initialItem.mediaType,
         season: isTv ? _season : null,
         episode: isTv ? _episode : null,
+        verify: true,
       );
+      final sorted = List<MoviePlayerCandidate>.from(list)
+        ..sort((a, b) {
+          int rank(MoviePlayerCandidate c) {
+            if (c.hasDirectMedia) return 0;
+            if (c.isOnline) return 1;
+            if (c.status.toLowerCase() == 'offline') return 3;
+            return 2;
+          }
+          return rank(a).compareTo(rank(b));
+        });
       if (!mounted) return;
       setState(() {
-        _candidates = list;
+        _candidates = sorted;
         _loadingProviders = false;
       });
     } catch (e) {
@@ -104,6 +173,75 @@ class _MovieDetailsScreenState extends State<MovieDetailsScreen> {
     }
   }
 
+  Future<void> _launchPlayer(
+    MoviePlayerCandidate candidate, {
+    required String url,
+    required ServerEntry serverEntry,
+  }) async {
+    final item = _item;
+    final anime = AnimeItem(
+      id: 'movie_${item.mediaType}_${item.id}',
+      title: item.title,
+      posterUrl: item.posterUrl,
+      bannerUrl: item.backdropUrl,
+      type: item.isTv ? 'TV' : 'MOVIE',
+      rating: item.rating,
+      year: item.year,
+      synopsis: item.overview,
+      genres: _details?.genres ?? const [],
+    );
+    final selectedEp = _episodes
+        .where((e) => e.episodeNumber == _episode)
+        .cast<MovieEpisode?>()
+        .firstOrNull;
+    final episodeItem = EpisodeItem(
+      id: item.isTv
+          ? 'movie_${item.id}_s${_season}_e$_episode'
+          : 'movie_${item.id}',
+      number: item.isTv ? _episode : 1,
+      title: item.isTv
+          ? (selectedEp != null
+              ? 'S$_season E$_episode • ${selectedEp.name}'
+              : 'S$_season E$_episode')
+          : item.title,
+      url: url,
+    );
+    debugPrint('Launching PlayerScreen with server: ${serverEntry.name}');
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => PlayerScreen(
+          anime: anime,
+          episodes: [episodeItem],
+          initialIndex: 0,
+          serverRepository: widget.serverRepository,
+          library: widget.library,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _copyEmbedFallback(String bestEmbedUrl) async {
+    await Clipboard.setData(ClipboardData(text: bestEmbedUrl));
+    if (!mounted) return;
+    final message =
+        'Embed URL copied (no direct stream extracted): $bestEmbedUrl';
+    setState(() {
+      _extractingProvider = null;
+      _inlineNotice = message;
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: AppTheme.surfaceHigh,
+        content: Text(
+          message,
+          maxLines: 3,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(color: AppTheme.textPrimary),
+        ),
+      ),
+    );
+  }
+
   Future<void> _extractAndPlay(MoviePlayerCandidate candidate) async {
     setState(() {
       _extractingProvider = candidate.provider;
@@ -111,95 +249,49 @@ class _MovieDetailsScreenState extends State<MovieDetailsScreen> {
     });
 
     try {
+      if (candidate.hasDirectMedia) {
+        final directServer = ServerEntry(
+          id: '${candidate.provider}_direct',
+          name: candidate.provider,
+          type: 'sub',
+          embed: candidate.directMedia!,
+        );
+        setState(() => _extractingProvider = null);
+        await _launchPlayer(
+          candidate,
+          url: candidate.directMedia!,
+          serverEntry: directServer,
+        );
+        return;
+      }
+
+      final targetUrl = candidate.bestEmbedUrl;
       final sources = await PlaybackQualityResolver.resolveAllQualities(
-        candidate.embedUrl,
+        targetUrl,
       );
       if (!mounted) return;
 
       final hasDirect = sources.any((src) => !src.isEmbed && src.url.isNotEmpty);
       if (hasDirect) {
-        final item = _item;
-        final anime = AnimeItem(
-          id: 'movie_${item.mediaType}_${item.id}',
-          title: item.title,
-          posterUrl: item.posterUrl,
-          bannerUrl: item.backdropUrl,
-          type: item.isTv ? 'TV' : 'MOVIE',
-          rating: item.rating,
-          year: item.year,
-          synopsis: item.overview,
-          genres: _details?.genres ?? const [],
-        );
-        final episodeItem = EpisodeItem(
-          id: item.isTv
-              ? 'movie_${item.id}_s${_season}_e$_episode'
-              : 'movie_${item.id}',
-          number: item.isTv ? _episode : 1,
-          title: item.isTv ? 'S$_season E$_episode' : item.title,
-          url: candidate.embedUrl,
-        );
         final tempServer = ServerEntry(
           id: candidate.provider,
           name: candidate.provider,
           type: 'sub',
-          embed: candidate.embedUrl,
+          embed: targetUrl,
         );
-        // Launch PlayerScreen directly through existing extraction & quality pipeline.
-        debugPrint('Launching PlayerScreen with server: ${tempServer.name}');
         setState(() => _extractingProvider = null);
-        await Navigator.of(context).push(
-          MaterialPageRoute(
-            builder: (_) => PlayerScreen(
-              anime: anime,
-              episodes: [episodeItem],
-              initialIndex: 0,
-              serverRepository: widget.serverRepository,
-              library: widget.library,
-            ),
-          ),
+        await _launchPlayer(
+          candidate,
+          url: targetUrl,
+          serverEntry: tempServer,
         );
         return;
       }
 
-      final preview = candidate.embedUrl.length > 72
-          ? '${candidate.embedUrl.substring(0, 72)}...'
-          : candidate.embedUrl;
-      final message =
-          '${candidate.provider} returned an unverified embed without a direct stream: $preview';
-      setState(() {
-        _extractingProvider = null;
-        _inlineNotice = message;
-      });
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          backgroundColor: AppTheme.surfaceHigh,
-          content: Text(
-            message,
-            maxLines: 3,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: AppTheme.textPrimary),
-          ),
-        ),
-      );
-    } catch (e) {
+      await _copyEmbedFallback(targetUrl);
+    } catch (_) {
       if (!mounted) return;
-      final message =
-          '${candidate.provider} extraction returned no direct stream ($e)';
-      setState(() {
-        _extractingProvider = null;
-        _inlineNotice = message;
-      });
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          backgroundColor: AppTheme.surfaceHigh,
-          content: Text(
-            message,
-            maxLines: 3,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: AppTheme.textPrimary),
-          ),
-        ),
-      );
+      await _copyEmbedFallback(candidate.bestEmbedUrl);
     }
   }
 
@@ -394,49 +486,78 @@ class _MovieDetailsScreenState extends State<MovieDetailsScreen> {
                 ],
                 if (item.isTv) ...[
                   const SizedBox(height: 20),
-                  _sectionHeader('Episode Selector'),
+                  _sectionHeader('Seasons'),
                   const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _stepperCard(
-                          label: 'Season',
-                          value: _season,
-                          onDecrement: _season > 1
-                              ? () {
-                                  setState(() => _season--);
-                                  _loadCandidates();
-                                }
-                              : null,
-                          onIncrement: _season < _maxSeasons
-                              ? () {
-                                  setState(() => _season++);
-                                  _loadCandidates();
-                                }
-                              : null,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: _stepperCard(
-                          label: 'Episode',
-                          value: _episode,
-                          onDecrement: _episode > 1
-                              ? () {
-                                  setState(() => _episode--);
-                                  _loadCandidates();
-                                }
-                              : null,
-                          onIncrement: _episode < 30
-                              ? () {
-                                  setState(() => _episode++);
-                                  _loadCandidates();
-                                }
-                              : null,
-                        ),
-                      ),
-                    ],
+                  SizedBox(
+                    height: 38,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: _seasonOptions.length,
+                      separatorBuilder: (_, __) => const SizedBox(width: 8),
+                      itemBuilder: (_, index) {
+                        final s = _seasonOptions[index];
+                        final selected = s.seasonNumber == _season;
+                        final label = s.episodeCount > 0
+                            ? 'S${s.seasonNumber} (${s.episodeCount})'
+                            : 'Season ${s.seasonNumber}';
+                        return ChoiceChip(
+                          label: Text(
+                            label,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: selected
+                                  ? Colors.white
+                                  : AppTheme.textPrimary,
+                            ),
+                          ),
+                          selected: selected,
+                          selectedColor: AppTheme.primary,
+                          backgroundColor: AppTheme.surfaceHigh,
+                          side: BorderSide(
+                            color: selected
+                                ? AppTheme.primary
+                                : AppTheme.border,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          onSelected: (_) {
+                            if (selected) return;
+                            setState(() {
+                              _season = s.seasonNumber;
+                              _episode = 1;
+                            });
+                            _loadEpisodes();
+                            _loadCandidates();
+                          },
+                        );
+                      },
+                    ),
                   ),
+                  const SizedBox(height: 18),
+                  _sectionHeader('Episodes'),
+                  const SizedBox(height: 10),
+                  if (_loadingEpisodes)
+                    const Center(
+                      child: Padding(
+                        padding: EdgeInsets.all(16),
+                        child: CircularProgressIndicator(
+                          color: AppTheme.primary,
+                        ),
+                      ),
+                    )
+                  else if (_episodesError != null)
+                    _errorCard(_episodesError!, _loadEpisodes)
+                  else if (_episodes.isEmpty)
+                    _glassCard(
+                      child: const Text(
+                        'No episode details available for this season.',
+                        style: TextStyle(color: AppTheme.textSecondary),
+                      ),
+                    )
+                  else
+                    ..._episodes.map(_buildEpisodeTile),
                 ],
                 const SizedBox(height: 22),
                 _sectionHeader('Player Providers'),
@@ -578,11 +699,149 @@ class _MovieDetailsScreenState extends State<MovieDetailsScreen> {
     );
   }
 
+  Widget _buildEpisodeTile(MovieEpisode ep) {
+    final item = _item;
+    final selected = ep.episodeNumber == _episode;
+    final thumbUrl = (ep.stillUrl != null && ep.stillUrl!.isNotEmpty)
+        ? ep.stillUrl!
+        : (item.backdropUrl != null && item.backdropUrl!.isNotEmpty)
+            ? item.backdropUrl!
+            : item.posterUrl;
+    final runtimeLabel = _formatRuntime(ep.runtimeMinutes);
+
+    return GestureDetector(
+      onTap: () {
+        setState(() => _episode = ep.episodeNumber);
+        _loadCandidates();
+      },
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 10),
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: selected
+              ? AppTheme.primary.withValues(alpha: 0.14)
+              : AppTheme.surfaceGlass,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: selected ? AppTheme.primary : AppTheme.border,
+          ),
+        ),
+        child: Row(
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: SizedBox(
+                width: 112,
+                child: AspectRatio(
+                  aspectRatio: 16 / 9,
+                  child: thumbUrl.isNotEmpty
+                      ? CachedNetworkImage(
+                          imageUrl: thumbUrl,
+                          fit: BoxFit.cover,
+                          errorWidget: (_, __, ___) => const ColoredBox(
+                            color: AppTheme.surfaceHigh,
+                            child: Icon(
+                              Icons.tv_outlined,
+                              color: AppTheme.textSecondary,
+                            ),
+                          ),
+                        )
+                      : const ColoredBox(
+                          color: AppTheme.surfaceHigh,
+                          child: Icon(
+                            Icons.tv_outlined,
+                            color: AppTheme.textSecondary,
+                          ),
+                        ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'E${ep.episodeNumber} • ${ep.name}',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      color: AppTheme.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    children: [
+                      if (runtimeLabel != null)
+                        Text(
+                          runtimeLabel,
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            color: AppTheme.textSecondary,
+                          ),
+                        ),
+                      if (ep.rating != null)
+                        Text(
+                          '★ ${ep.rating}',
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: AppTheme.accent,
+                          ),
+                        ),
+                    ],
+                  ),
+                  if (ep.overview != null && ep.overview!.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      ep.overview!,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        color: AppTheme.textSecondary,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            if (selected) ...[
+              const SizedBox(width: 8),
+              const Icon(
+                Icons.play_circle_fill,
+                color: AppTheme.primary,
+                size: 22,
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildProviderTile(MoviePlayerCandidate candidate) {
     final isExtracting = _extractingProvider == candidate.provider;
-    final badgeText = candidate.playbackConfirmed ? 'DIRECT' : 'UNVERIFIED';
-    final badgeColor =
-        candidate.playbackConfirmed ? AppTheme.success : AppTheme.accent;
+    final lowerStatus = candidate.status.toLowerCase();
+    final String badgeText;
+    final Color badgeColor;
+    if (candidate.hasDirectMedia) {
+      badgeText = 'DIRECT';
+      badgeColor = AppTheme.success;
+    } else if (candidate.isOnline) {
+      badgeText = 'ONLINE';
+      badgeColor = Colors.tealAccent;
+    } else if (lowerStatus == 'offline') {
+      badgeText = 'OFFLINE';
+      badgeColor = AppTheme.danger;
+    } else {
+      badgeText = 'UNVERIFIED';
+      badgeColor = AppTheme.accent;
+    }
 
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
@@ -598,20 +857,20 @@ class _MovieDetailsScreenState extends State<MovieDetailsScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
+                Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 6,
+                  runSpacing: 4,
                   children: [
-                    Flexible(
-                      child: Text(
-                        candidate.provider,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                          color: AppTheme.textPrimary,
-                        ),
+                    Text(
+                      candidate.provider,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: AppTheme.textPrimary,
                       ),
                     ),
-                    const SizedBox(width: 8),
                     Container(
                       padding: const EdgeInsets.symmetric(
                           horizontal: 7, vertical: 2),
@@ -630,11 +889,29 @@ class _MovieDetailsScreenState extends State<MovieDetailsScreen> {
                         ),
                       ),
                     ),
+                    if (candidate.httpStatus != null)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: AppTheme.surfaceHigh,
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(color: AppTheme.border),
+                        ),
+                        child: Text(
+                          'HTTP ${candidate.httpStatus}',
+                          style: const TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                            color: AppTheme.textSecondary,
+                          ),
+                        ),
+                      ),
                   ],
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  candidate.embedUrl,
+                  candidate.bestEmbedUrl,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
@@ -672,74 +949,14 @@ class _MovieDetailsScreenState extends State<MovieDetailsScreen> {
                         color: Colors.white,
                       ),
                     )
-                  : const Text(
-                      'Extract & Play',
-                      style: TextStyle(
+                  : Text(
+                      candidate.hasDirectMedia ? 'Play' : 'Extract & Play',
+                      style: const TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
             ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _stepperCard({
-    required String label,
-    required int value,
-    VoidCallback? onDecrement,
-    VoidCallback? onIncrement,
-  }) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: AppTheme.surfaceGlass,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppTheme.border),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(
-            label,
-            style: const TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: AppTheme.textSecondary,
-            ),
-          ),
-          Row(
-            children: [
-              IconButton(
-                onPressed: onDecrement,
-                icon: const Icon(Icons.remove_circle_outline, size: 20),
-                color: AppTheme.textPrimary,
-                disabledColor: AppTheme.textSecondary.withValues(alpha: 0.4),
-                constraints: const BoxConstraints(),
-                padding: const EdgeInsets.all(4),
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6),
-                child: Text(
-                  '$value',
-                  style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w800,
-                    color: AppTheme.textPrimary,
-                  ),
-                ),
-              ),
-              IconButton(
-                onPressed: onIncrement,
-                icon: const Icon(Icons.add_circle_outline, size: 20),
-                color: AppTheme.primary,
-                disabledColor: AppTheme.textSecondary.withValues(alpha: 0.4),
-                constraints: const BoxConstraints(),
-                padding: const EdgeInsets.all(4),
-              ),
-            ],
           ),
         ],
       ),
