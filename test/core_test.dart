@@ -63,7 +63,7 @@ void main() {
         expect(request.url.queryParameters['data'], 'abc12345');
         expect(request.url.queryParameters['do'], 'getVideo');
         expect(request.headers['cookie'], contains('session=test-session'));
-        expect((request as http.Request).bodyFields['hash'], 'abc12345');
+        expect(request.bodyFields['hash'], 'abc12345');
         return http.Response(
           '{"hls":true,"videoSource":"/media/master.m3u8"}',
           200,
