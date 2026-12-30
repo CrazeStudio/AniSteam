@@ -23,6 +23,63 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
+class _homeSectionEyebrow extends StatelessWidget {
+  const _homeSectionEyebrow({
+    required this.label,
+    required this.title,
+    required this.subtitle,
+  });
+
+  final String label;
+  final String title;
+  final String subtitle;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(18, 14, 18, 8),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    label,
+                    style: const TextStyle(
+                      color: AppTheme.primarySoft,
+                      fontSize: 9,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 1.8,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      color: AppTheme.textPrimary,
+                      fontSize: 24,
+                      height: 1.05,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: -0.8,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    subtitle,
+                    style: const TextStyle(
+                      color: AppTheme.textSecondary,
+                      fontSize: 11,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+}
+
 class _HomeScreenState extends State<HomeScreen> {
   final PageController _heroController = PageController();
   Timer? _heroTimer;
@@ -92,6 +149,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _loadAllShelves({bool forceRefresh = false}) async {
     final gen = ++_generation;
+    _heroIndex = 0;
+    if (_heroController.hasClients) _heroController.jumpToPage(0);
     for (final feed in FeedType.values) {
       _loadShelf(feed, gen: gen, forceRefresh: forceRefresh);
     }
@@ -158,7 +217,10 @@ class _HomeScreenState extends State<HomeScreen> {
               const SizedBox(width: 6),
             ],
           ),
-          if (heroPool.isNotEmpty) SliverToBoxAdapter(child: _heroShowcase(heroPool)),
+          if (heroPool.isNotEmpty) ...[
+            const SliverToBoxAdapter(child: _homeSectionEyebrow(label: 'FEATURED', title: 'Spotlight', subtitle: 'Stories worth your time')),
+            SliverToBoxAdapter(child: _heroShowcase(heroPool)),
+          ],
           if (history.isNotEmpty) ...[
             const SliverToBoxAdapter(
               child: Padding(
@@ -174,10 +236,11 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
             SliverToBoxAdapter(child: _continueWatchingShelf(history)),
           ],
-          for (final feed in FeedType.values) ...[
-            SliverToBoxAdapter(child: _shelfHeader(feed)),
-            SliverToBoxAdapter(child: _shelfBody(feed)),
-          ],
+          for (final feed in FeedType.values)
+            if (feed != FeedType.top || heroPool.isEmpty) ...[
+              SliverToBoxAdapter(child: _shelfHeader(feed)),
+              SliverToBoxAdapter(child: _shelfBody(feed)),
+            ],
           const SliverToBoxAdapter(child: SizedBox(height: 120)),
         ],
       ),
@@ -223,7 +286,7 @@ class _HomeScreenState extends State<HomeScreen> {
       child: Column(
         children: [
           SizedBox(
-            height: 360,
+            height: (MediaQuery.sizeOf(context).width * 0.92).clamp(300.0, 390.0),
             child: PageView.builder(
               controller: _heroController,
               itemCount: items.length,
