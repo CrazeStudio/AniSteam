@@ -586,46 +586,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 : const SizedBox.shrink(),
           ),
 
-          if (_showEmbedFallback)
-            Positioned(
-              left: 0,
-              right: 0,
-              top: 0,
-              child: SafeArea(
-                bottom: false,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
-                  child: Row(
-                    children: [
-                      IconButton(
-                        tooltip: 'Back',
-                        onPressed: () => Navigator.of(context).pop(),
-                        icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
-                      ),
-                      Expanded(
-                        child: Text(
-                          _embedLoading ? 'Connecting to provider…' : 'Embedded player · capturing stream',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: 'Episodes',
-                        onPressed: () => _openSideSheet(0),
-                        icon: const Icon(Icons.list_rounded, color: Colors.white),
-                      ),
-                      IconButton(
-                        tooltip: 'Servers',
-                        onPressed: () => _openSideSheet(1),
-                        icon: const Icon(Icons.dns_rounded, color: Colors.white),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-
           if (_showEmbedFallback && _embedUrl != null)
             Positioned.fill(
               child: Stack(
@@ -740,8 +700,48 @@ class _PlayerScreenState extends State<PlayerScreen> {
               ),
             ),
 
+          if (_showEmbedFallback)
+            Positioned(
+              left: 0,
+              right: 0,
+              top: 0,
+              child: SafeArea(
+                bottom: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+                  child: Row(
+                    children: [
+                      IconButton(
+                        tooltip: 'Back',
+                        onPressed: () => Navigator.of(context).pop(),
+                        icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
+                      ),
+                      Expanded(
+                        child: Text(
+                          _embedLoading ? 'Connecting to provider…' : 'Embedded player · capturing stream',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Episodes',
+                        onPressed: () => _openSideSheet(0),
+                        icon: const Icon(Icons.list_rounded, color: Colors.white),
+                      ),
+                      IconButton(
+                        tooltip: 'Servers',
+                        onPressed: () => _openSideSheet(1),
+                        icon: const Icon(Icons.dns_rounded, color: Colors.white),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+
           // Gesture layer (tap to toggle HUD, double-tap left/right to seek)
-          if (!_isLocked)
+          if (!_isLocked && !_showEmbedFallback)
             Positioned.fill(
               child: Row(
                 children: [
