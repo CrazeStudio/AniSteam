@@ -155,7 +155,23 @@ class _PlayerScreenState extends State<PlayerScreen> {
         (s) => s.type.toLowerCase() == preferred,
         orElse: () => probed.working.first,
       );
-      final resolvedSources = probed.resolved[match.id]; if (resolvedSources != null && resolvedSources.isNotEmpty) { _triedServerIds.add(match.id); setState(() { _selectedServer = match; _sources = resolvedSources; }); await _playSource(resolvedSources.first, isQualitySwitch: false); } else { await _selectServer(match); }
+      final resolvedSources = probed.resolved[match.id];
+      final nativeSources = resolvedSources
+          ?.where((source) => !source.isEmbed && source.url.isNotEmpty)
+          .toList(growable: false);
+      if (nativeSources != null && nativeSources.isNotEmpty) {
+        _triedServerIds.add(match.id);
+        setState(() {
+          _selectedServer = match;
+          _sources = nativeSources;
+        });
+        await _playSource(nativeSources.first, isQualitySwitch: false);
+      } else {
+        // A probe can report a working embed page, not a native media stream.
+        // Let the normal server selector retain it as a last-resort fallback
+        // while checking the other available servers for native playback.
+        await _selectServer(match);
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -292,18 +308,24 @@ class _PlayerScreenState extends State<PlayerScreen> {
       final fallbackUrl = _selectedServer == null
           ? null
           : widget.serverRepository.embedUrlForServer(_selectedServer!.id);
-      if ((provider == 'ravok' || provider == 'abyss') &&
-          fallbackUrl != null &&
-          fallbackUrl.isNotEmpty) {
-        _openEmbedFallback(fallbackUrl);
+      // A resolved URL can still fail during native player initialization.
+      // Do not jump straight to this provider's iframe: try the remaining
+      // servers first, then use the retained embed only after exhaustion.
+      if (_tryFallbackServer('Playback failed: $e')) return;
+
+      final fallback = _pendingEmbedFallbackUrl ??
+          ((provider == 'ravok' || provider == 'abyss')
+              ? fallbackUrl
+              : null);
+      if (fallback != null && fallback.isNotEmpty) {
+        _openEmbedFallback(fallback);
         return;
       }
-      if (!_tryFallbackServer('Playback failed: $e')) {
-        setState(() {
-          _loading = false;
-          _error = 'Playback failed: $e';
-        });
-      }
+
+      setState(() {
+        _loading = false;
+        _error = 'Playback failed: $e';
+      });
     }
   }
 
