@@ -1,4 +1,5 @@
 import 'package:anisteam/core/api/provider_playback_resolver.dart';
+import 'package:anisteam/core/api/playback_quality_resolver.dart';
 import 'package:anisteam/core/config/api_config.dart';
 import 'package:anisteam/core/models/anime_models.dart';
 import 'package:anisteam/core/utils/header_validator.dart';
@@ -82,6 +83,56 @@ void main() {
       expect(source.format, StreamFormat.hls);
       expect(source.url, 'https://play.ravok.buzz/media/master.m3u8');
       expect(source.headers['Referer'], 'https://play.ravok.buzz/video/abc12345');
+    });
+  });
+
+  group('PlaybackQualityResolver', () {
+    test('parses relative HLS variants and preserves signed query strings', () async {
+      final client = MockClient((request) async {
+        expect(request.url.toString(), 'https://cdn.example/master.m3u8?token=abc');
+        return http.Response(
+          '#EXTM3U\n'
+          '#EXT-X-STREAM-INF:BANDWIDTH=1800000,RESOLUTION=1280x720\n'
+          '720/index.m3u8?token=abc\n'
+          '#EXT-X-STREAM-INF:BANDWIDTH=650000,RESOLUTION=854x480\n'
+          '../480/index.m3u8?token=abc\n',
+          200,
+          request: request,
+          headers: {'content-type': 'application/vnd.apple.mpegurl'},
+        );
+      });
+
+      final sources = await PlaybackQualityResolver.parseHlsQualities(
+        'https://cdn.example/master.m3u8?token=abc',
+        provider: 'Test',
+        client: client,
+      );
+
+      expect(sources.map((source) => source.quality).toList(),
+          ['Auto', '720p', '480p']);
+      expect(sources[1].url,
+          'https://cdn.example/720/index.m3u8?token=abc');
+      expect(sources[2].url,
+          'https://cdn.example/480/index.m3u8?token=abc');
+      expect(sources.every((source) => source.format == StreamFormat.hls),
+          isTrue);
+    });
+
+    test('returns Auto when the playlist is a media playlist', () async {
+      final client = MockClient((request) async => http.Response(
+            '#EXTM3U\n#EXTINF:6.0,\nsegment-1.ts\n',
+            200,
+            request: request,
+          ));
+
+      final sources = await PlaybackQualityResolver.parseHlsQualities(
+        'https://cdn.example/media.m3u8',
+        provider: 'Test',
+        client: client,
+      );
+
+      expect(sources, hasLength(1));
+      expect(sources.single.quality, 'Auto');
     });
   });
 

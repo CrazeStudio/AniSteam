@@ -21,6 +21,15 @@ class MainShell extends StatefulWidget {
 
 class _MainShellState extends State<MainShell> {
   int _index = 0;
+  final Set<int> _visitedTabs = {0};
+
+  void _selectTab(int index) {
+    if (index < 0 || index > 3) return;
+    setState(() {
+      _index = index;
+      _visitedTabs.add(index);
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -29,12 +38,18 @@ class _MainShellState extends State<MainShell> {
         repository: widget.repository,
         serverRepository: widget.serverRepository,
         library: widget.library,
-        onSeeAll: () => setState(() => _index = 1),
+        onSeeAll: () => _selectTab(1),
       ),
       BrowseScreen(repository: widget.repository, serverRepository: widget.serverRepository, library: widget.library),
       LibraryScreen(repository: widget.repository, serverRepository: widget.serverRepository, library: widget.library),
       SettingsScreen(repository: widget.repository, serverRepository: widget.serverRepository, library: widget.library),
     ];
+    // IndexedStack preserves visited tab state without eagerly starting every
+    // screen's network requests at application startup.
+    final visiblePages = List<Widget>.generate(
+      pages.length,
+      (index) => _visitedTabs.contains(index) ? pages[index] : const SizedBox.shrink(),
+    );
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -45,7 +60,7 @@ class _MainShellState extends State<MainShell> {
                 NavigationRail(
                   backgroundColor: AppTheme.surface,
                   selectedIndex: _index,
-                  onDestinationSelected: (i) => setState(() => _index = i),
+                  onDestinationSelected: _selectTab,
                   labelType: NavigationRailLabelType.all,
                   indicatorColor: AppTheme.primary.withValues(alpha: 0.22),
                   destinations: const [
@@ -56,7 +71,7 @@ class _MainShellState extends State<MainShell> {
                   ],
                 ),
                 const VerticalDivider(width: 1, color: AppTheme.border),
-                Expanded(child: IndexedStack(index: _index, children: pages)),
+                Expanded(child: IndexedStack(index: _index, children: visiblePages)),
               ],
             ),
           );
@@ -64,7 +79,7 @@ class _MainShellState extends State<MainShell> {
 
         return Scaffold(
           extendBody: true,
-          body: IndexedStack(index: _index, children: pages),
+          body: IndexedStack(index: _index, children: visiblePages),
           bottomNavigationBar: SafeArea(
             minimum: const EdgeInsets.fromLTRB(18, 0, 18, 14),
             child: ClipRRect(
@@ -100,7 +115,7 @@ class _MainShellState extends State<MainShell> {
   Widget _dockItem(int i, IconData activeIcon, IconData icon, String label) {
     final active = _index == i;
     return InkWell(
-      onTap: () => setState(() => _index = i),
+      onTap: () => _selectTab(i),
       borderRadius: BorderRadius.circular(18),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 220),

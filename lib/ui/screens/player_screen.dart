@@ -71,6 +71,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
   String? _embedError;
   bool _captureClaimed = false;
   String? _pendingEmbedFallbackUrl;
+  int _episodeGeneration = 0;
+  int _serverSelectionGeneration = 0;
 
   String get _fitLabel => switch (_fitMode) {
         _VideoFitMode.fit => 'Fit',
@@ -117,6 +119,23 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   Future<void> _loadEpisode() async {
+    final generation = ++_episodeGeneration;
+    // Stop and dispose the previous episode before resolving the next one.
+    // Keeping the old controller alive here caused stale video/audio to remain
+    // active while the next episode was loading or had already failed.
+    ++_serverSelectionGeneration;
+    final previousController = _controller;
+    _controller = null;
+    previousController?.removeListener(_handleControllerTick);
+    _progressTimer?.cancel();
+    if (previousController != null) {
+      try {
+        await previousController.pause();
+      } catch (_) {}
+      await previousController.dispose();
+    }
+    if (!mounted || generation != _episodeGeneration) return;
+
     final ep = widget.episodes[_episodeIndex];
     _triedServerIds.clear();
     _autoAdvancing = false;
@@ -141,8 +160,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
         anime: widget.anime,
         episode: ep,
       );
-      if (!mounted) return;
-      
+      if (!mounted || generation != _episodeGeneration) return;
+
       if (servers.isEmpty) {
         setState(() {
           _loading = false;
@@ -150,14 +169,33 @@ class _PlayerScreenState extends State<PlayerScreen> {
         });
         return;
       }
-      setState(() => _statusText = 'Checking ${servers.length} servers...'); final probed = await widget.serverRepository.probeAndFilterServers(servers); if (!mounted) return; setState(() => _servers = probed.working); if (probed.working.isEmpty) { setState(() { _loading = false; _error = probed.errors.isEmpty ? 'No working servers found for this episode.' : probed.errors.entries.map((e) => '${e.key}: ${e.value}').take(4).join('\n'); }); return; } final preferred = widget.library.preferredLanguage.toLowerCase();
+      setState(() => _statusText = 'Checking ${servers.length} servers...');
+      final probed = await widget.serverRepository.probeAndFilterServers(servers);
+      if (!mounted || generation != _episodeGeneration) return;
+      setState(() => _servers = probed.working); if (probed.working.isEmpty) { setState(() { _loading = false; _error = probed.errors.isEmpty ? 'No working servers found for this episode.' : probed.errors.entries.map((e) => '${e.key}: ${e.value}').take(4).join('\n'); }); return; } final preferred = widget.library.preferredLanguage.toLowerCase();
       final match = probed.working.firstWhere(
         (s) => s.type.toLowerCase() == preferred,
         orElse: () => probed.working.first,
       );
-      final resolvedSources = probed.resolved[match.id]; if (resolvedSources != null && resolvedSources.isNotEmpty) { _triedServerIds.add(match.id); setState(() { _selectedServer = match; _sources = resolvedSources; }); await _playSource(resolvedSources.first, isQualitySwitch: false); } else { await _selectServer(match); }
+      final resolvedSources = probed.resolved[match.id];
+      final nativeSources = resolvedSources
+          ?.where((source) => !source.isEmbed && source.url.isNotEmpty)
+          .toList(growable: false);
+      if (nativeSources != null && nativeSources.isNotEmpty) {
+        _triedServerIds.add(match.id);
+        setState(() {
+          _selectedServer = match;
+          _sources = nativeSources;
+        });
+        await _playSource(nativeSources.first, isQualitySwitch: false);
+      } else {
+        // A probe can report a working embed page, not a native media stream.
+        // Let the normal server selector retain it as a last-resort fallback
+        // while checking the other available servers for native playback.
+        await _selectServer(match, episodeGeneration: generation);
+      }
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || generation != _episodeGeneration) return;
       setState(() {
         _loading = false;
         _error = e.toString();
@@ -165,7 +203,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
   }
 
-  Future<void> _selectServer(ServerEntry server) async {
+  Future<void> _selectServer(
+    ServerEntry server, {
+    int? episodeGeneration,
+  }) async {
+    final selectionGeneration = ++_serverSelectionGeneration;
     _triedServerIds.add(server.id);
     setState(() {
       _selectedServer = server;
@@ -182,8 +224,14 @@ class _PlayerScreenState extends State<PlayerScreen> {
     try {
       final allSources =
           await widget.serverRepository.resolveServerQualities(server: server);
-      if (!mounted) return;
-      final playable = allSources.where((s) => !s.isEmbed).toList();
+      if (!mounted ||
+          selectionGeneration != _serverSelectionGeneration ||
+          (episodeGeneration != null && episodeGeneration != _episodeGeneration)) {
+        return;
+      }
+      final playable = allSources
+          .where((s) => !s.isEmbed && s.url.trim().isNotEmpty)
+          .toList(growable: false);
       if (playable.isEmpty) {
         final embedSources = allSources.where((source) => source.isEmbed).toList(growable: false);
         if (embedSources.isNotEmpty && embedSources.first.url.isNotEmpty) {
@@ -208,7 +256,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       setState(() => _sources = playable);
       await _playSource(playable.first, isQualitySwitch: false);
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || selectionGeneration != _serverSelectionGeneration) return;
       if (!_tryFallbackServer(e.toString())) {
         final fallback = _pendingEmbedFallbackUrl;
         if (fallback != null && fallback.isNotEmpty) {
@@ -237,6 +285,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     PlaybackSource source, {
     bool isQualitySwitch = true,
   }) async {
+    final episodeGeneration = _episodeGeneration;
     final oldController = _controller;
     final previousPosition = oldController?.value.position;
     final wasPlaying = oldController?.value.isPlaying ?? true;
@@ -244,9 +293,15 @@ class _PlayerScreenState extends State<PlayerScreen> {
     oldController?.removeListener(_handleControllerTick);
     _progressTimer?.cancel();
     await oldController?.dispose();
+    if (!mounted || episodeGeneration != _episodeGeneration) return;
 
     final controller = VideoPlayerController.networkUrl(
       Uri.parse(source.url),
+      formatHint: switch (source.format) {
+        StreamFormat.hls => VideoFormat.hls,
+        StreamFormat.dash => VideoFormat.dash,
+        _ => null,
+      },
       httpHeaders: source.headers,
     );
     setState(() {
@@ -260,8 +315,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
     });
 
     try {
-      await controller.initialize();
-      if (!mounted) {
+      await controller.initialize().timeout(const Duration(seconds: 40));
+      if (!mounted ||
+          episodeGeneration != _episodeGeneration ||
+          !identical(_controller, controller)) {
         await controller.dispose();
         return;
       }
@@ -276,9 +333,19 @@ class _PlayerScreenState extends State<PlayerScreen> {
           await controller.seekTo(Duration(seconds: saved.positionSeconds));
         }
       }
+      if (!mounted ||
+          episodeGeneration != _episodeGeneration ||
+          !identical(_controller, controller)) {
+        return;
+      }
       controller.addListener(_handleControllerTick);
       if (wasPlaying || !isQualitySwitch) {
         await controller.play();
+      }
+      if (!mounted ||
+          episodeGeneration != _episodeGeneration ||
+          !identical(_controller, controller)) {
+        return;
       }
       _scheduleHideControls();
       _progressTimer = Timer.periodic(const Duration(seconds: 10), (_) {
@@ -287,23 +354,34 @@ class _PlayerScreenState extends State<PlayerScreen> {
       });
       setState(() => _loading = false);
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || episodeGeneration != _episodeGeneration) {
+        await controller.dispose();
+        return;
+      }
+      await controller.dispose();
+      if (identical(_controller, controller)) _controller = null;
       final provider = source.provider.toLowerCase();
       final fallbackUrl = _selectedServer == null
           ? null
           : widget.serverRepository.embedUrlForServer(_selectedServer!.id);
-      if ((provider == 'ravok' || provider == 'abyss') &&
-          fallbackUrl != null &&
-          fallbackUrl.isNotEmpty) {
-        _openEmbedFallback(fallbackUrl);
+      // A resolved URL can still fail during native player initialization.
+      // Do not jump straight to this provider's iframe: try the remaining
+      // servers first, then use the retained embed only after exhaustion.
+      if (_tryFallbackServer('Playback failed: $e')) return;
+
+      final fallback = _pendingEmbedFallbackUrl ??
+          ((provider == 'ravok' || provider == 'abyss')
+              ? fallbackUrl
+              : null);
+      if (fallback != null && fallback.isNotEmpty) {
+        _openEmbedFallback(fallback);
         return;
       }
-      if (!_tryFallbackServer('Playback failed: $e')) {
-        setState(() {
-          _loading = false;
-          _error = 'Playback failed: $e';
-        });
-      }
+
+      setState(() {
+        _loading = false;
+        _error = 'Playback failed: $e';
+      });
     }
   }
 
