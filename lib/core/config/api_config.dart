@@ -29,7 +29,9 @@ class ApiConfig {
 
   static const Duration connectTimeout = Duration(seconds: 8);
   static const Duration readTimeout = Duration(seconds: 22);
-  static const Duration callTimeout = Duration(seconds: 18);
+  // Combined feeds scrape both providers one after another on the server,
+  // so a cold or slow request can take well over 18 seconds.
+  static const Duration callTimeout = Duration(seconds: 45);
 
   static const Duration swrTtl = Duration(minutes: 5);
   static const Duration swrStaleMaxAge = Duration(minutes: 30);
