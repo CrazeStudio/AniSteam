@@ -29,7 +29,7 @@ class ApiConfig {
 
   static const Duration connectTimeout = Duration(seconds: 8);
   static const Duration readTimeout = Duration(seconds: 22);
-  static const Duration callTimeout = Duration(seconds: 30);
+  static const Duration callTimeout = Duration(seconds: 18);
 
   static const Duration swrTtl = Duration(minutes: 5);
   static const Duration swrStaleMaxAge = Duration(minutes: 30);
