@@ -1,3 +1,4 @@
+import 'dart:ui' show FontFeature;
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 import '../theme/app_theme.dart';
@@ -82,6 +83,8 @@ class PlayerControls extends StatelessWidget {
               ),
             ),
             child: SafeArea(
+              top: isFullscreen,
+              bottom: isFullscreen,
               child: Padding(
                 padding: EdgeInsets.fromLTRB(
                   isFullscreen ? 18 : 10,
@@ -90,20 +93,20 @@ class PlayerControls extends StatelessWidget {
                   isFullscreen ? 18 : 8,
                 ),
                 child: Column(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     _buildTopBar(context),
-                    const Spacer(),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         _RoundControl(
                           icon: Icons.replay_10_rounded,
-                          size: 48,
-                          iconSize: 27,
+                          size: isFullscreen ? 48 : 40,
+                          iconSize: isFullscreen ? 27 : 22,
                           onTap: () => onSeekRelative(Duration(seconds: -skipSeconds)),
                           tooltip: 'Rewind $skipSeconds seconds',
                         ),
-                        const SizedBox(width: 24),
+                        SizedBox(width: isFullscreen ? 24 : 16),
                         Material(
                           color: AppTheme.primary,
                           shape: const CircleBorder(),
@@ -113,29 +116,28 @@ class PlayerControls extends StatelessWidget {
                             onTap: onTogglePlay,
                             customBorder: const CircleBorder(),
                             child: SizedBox(
-                              width: isFullscreen ? 76 : 66,
-                              height: isFullscreen ? 76 : 66,
+                              width: isFullscreen ? 76 : 54,
+                              height: isFullscreen ? 76 : 54,
                               child: Icon(
                                 value.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
                                 color: Colors.white,
-                                size: isFullscreen ? 42 : 36,
+                                size: isFullscreen ? 42 : 30,
                               ),
                             ),
                           ),
                         ),
-                        const SizedBox(width: 24),
+                        SizedBox(width: isFullscreen ? 24 : 16),
                         _RoundControl(
                           icon: Icons.forward_10_rounded,
-                          size: 48,
-                          iconSize: 27,
+                          size: isFullscreen ? 48 : 40,
+                          iconSize: isFullscreen ? 27 : 22,
                           onTap: () => onSeekRelative(Duration(seconds: skipSeconds)),
                           tooltip: 'Forward $skipSeconds seconds',
                         ),
                       ],
                     ),
-                    const Spacer(),
                     _buildTimeline(value, progress),
-                    const SizedBox(height: 8),
+                    SizedBox(height: isFullscreen ? 8 : 3),
                     SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
                       physics: const BouncingScrollPhysics(),
