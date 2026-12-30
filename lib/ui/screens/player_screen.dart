@@ -195,7 +195,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
         await _selectServer(match, episodeGeneration: generation);
       }
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || generation != _episodeGeneration) return;
       setState(() {
         _loading = false;
         _error = e.toString();
@@ -285,6 +285,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     PlaybackSource source, {
     bool isQualitySwitch = true,
   }) async {
+    final episodeGeneration = _episodeGeneration;
     final oldController = _controller;
     final previousPosition = oldController?.value.position;
     final wasPlaying = oldController?.value.isPlaying ?? true;
@@ -314,7 +315,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
     try {
       await controller.initialize().timeout(const Duration(seconds: 40));
-      if (!mounted) {
+      if (!mounted ||
+          episodeGeneration != _episodeGeneration ||
+          !identical(_controller, controller)) {
         await controller.dispose();
         return;
       }
@@ -340,7 +343,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
       });
       setState(() => _loading = false);
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || episodeGeneration != _episodeGeneration) {
+        await controller.dispose();
+        return;
+      }
+      await controller.dispose();
+      if (identical(_controller, controller)) _controller = null;
       final provider = source.provider.toLowerCase();
       final fallbackUrl = _selectedServer == null
           ? null
