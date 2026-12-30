@@ -26,10 +26,13 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   final PageController _heroController = PageController();
   Timer? _heroTimer;
+  Timer? _initFallbackTimer;
   int _heroIndex = 0;
   int _heroCount = 0;
   int _generation = 0;
+  bool _hasTriggeredInitialLoad = false;
   AnimeProvider? _lastProvider;
+  String? _lastApiBase;
 
   final Map<FeedType, List<AnimeItem>> _shelves = {};
   final Map<FeedType, bool> _loading = {};
@@ -39,8 +42,20 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     _lastProvider = widget.library.provider;
+    _lastApiBase = ApiConfig.baseUrl;
     widget.library.addListener(_onLibraryChanged);
-    _loadAllShelves();
+    if (widget.library.isInitialized) {
+      _hasTriggeredInitialLoad = true;
+      _loadAllShelves();
+    } else {
+      _initFallbackTimer = Timer(const Duration(milliseconds: 800), () {
+        if (!mounted || _hasTriggeredInitialLoad) return;
+        _hasTriggeredInitialLoad = true;
+        _lastProvider = widget.library.provider;
+        _lastApiBase = ApiConfig.baseUrl;
+        _loadAllShelves();
+      });
+    }
     _heroTimer = Timer.periodic(const Duration(seconds: 6), (_) {
       if (!mounted || _heroCount <= 1 || !_heroController.hasClients) return;
       final next = (_heroIndex + 1) % _heroCount;
@@ -51,14 +66,24 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void dispose() {
     _heroTimer?.cancel();
+    _initFallbackTimer?.cancel();
     _heroController.dispose();
     widget.library.removeListener(_onLibraryChanged);
     super.dispose();
   }
 
   void _onLibraryChanged() {
-    if (_lastProvider != widget.library.provider) {
+    if (!_hasTriggeredInitialLoad && widget.library.isInitialized) {
+      _initFallbackTimer?.cancel();
+      _hasTriggeredInitialLoad = true;
       _lastProvider = widget.library.provider;
+      _lastApiBase = ApiConfig.baseUrl;
+      _loadAllShelves();
+      return;
+    }
+    if (_lastProvider != widget.library.provider || _lastApiBase != ApiConfig.baseUrl) {
+      _lastProvider = widget.library.provider;
+      _lastApiBase = ApiConfig.baseUrl;
       _loadAllShelves(forceRefresh: true);
     } else if (mounted) {
       setState(() {});
@@ -435,14 +460,24 @@ class _HomeScreenState extends State<HomeScreen> {
           child: ListTile(
             leading: const Icon(Icons.cloud_off_rounded, color: AppTheme.danger),
             title: const Text('Could not load shelf', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
-            subtitle: Text(error, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: AppTheme.textSecondary)),
+            subtitle: Text(error, maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: AppTheme.textSecondary)),
             trailing: TextButton(onPressed: () => _loadShelf(feed, forceRefresh: true), child: const Text('Retry')),
           ),
         ),
       );
     }
     if (items.isEmpty) {
-      return const Padding(padding: EdgeInsets.symmetric(horizontal: 16, vertical: 14), child: Text('No titles available right now.', style: TextStyle(color: AppTheme.textSecondary)));
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        child: Card(
+          child: ListTile(
+            leading: const Icon(Icons.inbox_rounded, color: AppTheme.textSecondary),
+            title: Text('No titles returned for ${widget.library.provider.label}', style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
+            subtitle: Text('API: ${ApiConfig.baseUrl}', maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: AppTheme.textSecondary)),
+            trailing: TextButton(onPressed: () => _loadShelf(feed, forceRefresh: true), child: const Text('Retry')),
+          ),
+        ),
+      );
     }
     return SizedBox(
       height: isRanked ? 225 : 220,
