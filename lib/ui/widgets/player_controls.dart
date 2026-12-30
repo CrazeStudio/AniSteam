@@ -20,6 +20,8 @@ class PlayerControls extends StatelessWidget {
     required this.onSeekRelative,
     required this.onToggleFullscreen,
     required this.onOpenSideSheet,
+    this.onOpenEpisodesSheet,
+    this.onOpenServersSheet,
     required this.onNextEpisode,
     this.onCycleSpeed,
     this.onCycleFit,
@@ -42,6 +44,8 @@ class PlayerControls extends StatelessWidget {
   final ValueChanged<Duration> onSeekRelative;
   final VoidCallback onToggleFullscreen;
   final VoidCallback onOpenSideSheet;
+  final VoidCallback? onOpenEpisodesSheet;
+  final VoidCallback? onOpenServersSheet;
   final VoidCallback onNextEpisode;
   final VoidCallback? onCycleSpeed;
   final VoidCallback? onCycleFit;
@@ -196,14 +200,16 @@ class PlayerControls extends StatelessWidget {
                           onPressed: onLockControls,
                         ),
                       IconButton(
-                        icon: const Icon(
-                          Icons.tune_rounded,
-                          color: Colors.white,
-                          size: 22,
-                        ),
-                        tooltip: 'Episodes, Servers & Quality',
+                        icon: const Icon(Icons.list_rounded, color: Colors.white, size: 21),
+                        tooltip: 'Episodes',
                         visualDensity: VisualDensity.compact,
-                        onPressed: onOpenSideSheet,
+                        onPressed: onOpenEpisodesSheet ?? onOpenSideSheet,
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.dns_rounded, color: Colors.white, size: 20),
+                        tooltip: 'Servers',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: onOpenServersSheet ?? onOpenSideSheet,
                       ),
                     ],
                   ),
