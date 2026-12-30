@@ -356,10 +356,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   Widget _buildBackdrop() {
-    final posterUrl = (widget.anime.banner != null &&
-            widget.anime.banner!.trim().isNotEmpty)
-        ? widget.anime.banner!
-        : widget.anime.poster;
+    final posterUrl = (widget.anime.bannerUrl != null &&
+            widget.anime.bannerUrl!.trim().isNotEmpty)
+        ? widget.anime.bannerUrl!
+        : widget.anime.posterUrl;
 
     return Stack(
       fit: StackFit.expand,
