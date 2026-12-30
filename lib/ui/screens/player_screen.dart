@@ -425,6 +425,44 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   void _openSideSheet(int tab) {
     _hideTimer?.cancel();
+    final size = MediaQuery.sizeOf(context);
+    if (size.height >= size.width) {
+      unawaited(showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        backgroundColor: Colors.transparent,
+        builder: (sheetContext) => SizedBox(
+          height: (size.height * 0.78).clamp(360.0, 680.0),
+          width: double.infinity,
+          child: PlayerSideSheet(
+            initialTab: tab,
+            episodes: widget.episodes,
+            currentEpisodeIndex: _episodeIndex,
+            servers: _servers,
+            selectedServer: _selectedServer,
+            sources: _sources,
+            selectedSource: _selectedSource,
+            onEpisodeSelected: (index) {
+              Navigator.of(sheetContext).pop();
+              _saveProgressSnapshot();
+              setState(() => _episodeIndex = index);
+              _loadEpisode();
+            },
+            onServerSelected: (server) {
+              Navigator.of(sheetContext).pop();
+              _selectServer(server);
+            },
+            onSourceSelected: (source) {
+              Navigator.of(sheetContext).pop();
+              _playSource(source, isQualitySwitch: true);
+            },
+            onClose: () => Navigator.of(sheetContext).pop(),
+          ),
+        ),
+      ));
+      return;
+    }
     setState(() {
       _sideSheetTab = tab;
       _showSideSheet = true;
@@ -560,6 +598,110 @@ class _PlayerScreenState extends State<PlayerScreen> {
     };
   }
 
+  Widget _buildPortraitDetails(EpisodeItem episode) {
+    final nextIndex = _episodeIndex + 1;
+    final nextEpisode = nextIndex < widget.episodes.length ? widget.episodes[nextIndex] : null;
+    final serverName = _selectedServer?.name ?? 'Auto select';
+    return ColoredBox(
+      color: AppTheme.bg,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(18, 18, 18, 28),
+        children: [
+          Row(children: [
+            Container(width: 7, height: 7, decoration: const BoxDecoration(color: AppTheme.success, shape: BoxShape.circle)),
+            const SizedBox(width: 8),
+            const Text('NOW PLAYING', style: TextStyle(color: AppTheme.textSecondary, fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 1.3)),
+            const Spacer(),
+            if (_selectedServer != null) _PlayerStatusPill(icon: Icons.dns_rounded, label: serverName),
+          ]),
+          const SizedBox(height: 12),
+          Text(widget.anime.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppTheme.textPrimary, fontSize: 21, height: 1.15, fontWeight: FontWeight.w800, letterSpacing: -.55)),
+          const SizedBox(height: 5),
+          Text(episode.displayTitle, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppTheme.textSecondary, fontSize: 13, height: 1.35)),
+          const SizedBox(height: 18),
+          Row(children: [
+            Expanded(child: _PlayerActionTile(icon: Icons.playlist_play_rounded, title: 'Episodes', subtitle: '${widget.episodes.length} available', onTap: () => _openSideSheet(0))),
+            const SizedBox(width: 9),
+            Expanded(child: _PlayerActionTile(icon: Icons.dns_rounded, title: 'Servers', subtitle: serverName, onTap: () => _openSideSheet(1))),
+            const SizedBox(width: 9),
+            Expanded(child: _PlayerActionTile(icon: Icons.high_quality_rounded, title: 'Quality', subtitle: _selectedSource?.quality ?? 'Auto', onTap: () => _openSideSheet(2))),
+          ]),
+          if (_selectedSource != null) ...[
+            const SizedBox(height: 14),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(color: AppTheme.surface, borderRadius: BorderRadius.circular(13), border: Border.all(color: AppTheme.border)),
+              child: Row(children: [
+                const Icon(Icons.graphic_eq_rounded, color: AppTheme.primarySoft, size: 18),
+                const SizedBox(width: 9),
+                Expanded(child: Text('${_selectedSource!.provider} · ${_selectedSource!.format.name.toUpperCase()}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppTheme.textSecondary, fontSize: 11, fontWeight: FontWeight.w700))),
+                Text(_selectedSource!.quality, style: const TextStyle(color: AppTheme.textPrimary, fontSize: 11, fontWeight: FontWeight.w800)),
+              ]),
+            ),
+          ],
+          if (_error != null && !_loading) ...[
+            const SizedBox(height: 18),
+            Container(
+              padding: const EdgeInsets.all(15),
+              decoration: BoxDecoration(color: AppTheme.danger.withValues(alpha: .07), borderRadius: BorderRadius.circular(16), border: Border.all(color: AppTheme.danger.withValues(alpha: .3))),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Row(children: [Icon(Icons.error_outline_rounded, color: AppTheme.danger, size: 18), SizedBox(width: 8), Text('Playback interrupted', style: TextStyle(color: AppTheme.textPrimary, fontWeight: FontWeight.w800))]),
+                const SizedBox(height: 7),
+                Text(_error!, maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppTheme.textSecondary, fontSize: 12, height: 1.35)),
+                const SizedBox(height: 12),
+                Wrap(spacing: 8, children: [
+                  FilledButton.tonalIcon(onPressed: _loadEpisode, icon: const Icon(Icons.refresh_rounded, size: 17), label: const Text('Retry')),
+                  OutlinedButton.icon(onPressed: () => _openSideSheet(1), icon: const Icon(Icons.dns_rounded, size: 17), label: const Text('Change server')),
+                ]),
+              ]),
+            ),
+          ],
+          if (nextEpisode != null) ...[
+            const SizedBox(height: 24),
+            const Text('UP NEXT', style: TextStyle(color: AppTheme.textSecondary, fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 1.4)),
+            const SizedBox(height: 10),
+            Material(
+              color: AppTheme.surface,
+              borderRadius: BorderRadius.circular(17),
+              child: InkWell(
+                onTap: () {
+                  _saveProgressSnapshot();
+                  setState(() => _episodeIndex = nextIndex);
+                  _loadEpisode();
+                },
+                borderRadius: BorderRadius.circular(17),
+                child: Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(borderRadius: BorderRadius.circular(17), border: Border.all(color: AppTheme.border)),
+                  child: Row(children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(11),
+                      child: CachedNetworkImage(
+                        imageUrl: widget.anime.posterUrl,
+                        width: 92,
+                        height: 60,
+                        fit: BoxFit.cover,
+                        errorWidget: (_, __, ___) => const SizedBox(width: 92, height: 60, child: ColoredBox(color: AppTheme.surfaceHigh, child: Icon(Icons.movie_outlined, color: AppTheme.textSecondary))),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text('EPISODE ${nextEpisode.number}', style: const TextStyle(color: AppTheme.primarySoft, fontSize: 9, fontWeight: FontWeight.w900, letterSpacing: 1)),
+                      const SizedBox(height: 4),
+                      Text(nextEpisode.displayTitle, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppTheme.textPrimary, fontSize: 12, fontWeight: FontWeight.w700)),
+                    ])),
+                    const SizedBox(width: 8),
+                    const Icon(Icons.play_circle_fill_rounded, color: AppTheme.primary, size: 30),
+                  ]),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final ep = widget.episodes[_episodeIndex];
@@ -569,8 +711,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final skipDur = Duration(seconds: skipSeconds);
 
     return Scaffold(
-      backgroundColor: Colors.black,
-      body: Stack(
+      backgroundColor: AppTheme.bg,
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final portraitMode = constraints.maxHeight >= constraints.maxWidth;
+          final stage = Stack(
         fit: StackFit.expand,
         children: [
           // Always render blurred poster/banner backdrop for zero black flash
@@ -879,7 +1024,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
             ),
 
           // Error overlay
-          if (_error != null && !_loading)
+          if (_error != null && !_loading && !portraitMode)
             Center(
               child: Padding(
                 padding: const EdgeInsets.all(24),
@@ -1082,7 +1227,70 @@ class _PlayerScreenState extends State<PlayerScreen> {
               ),
             ),
         ],
+      );
+          if (!portraitMode) return stage;
+          return ColoredBox(
+            color: AppTheme.bg,
+            child: Column(
+              children: [
+                SizedBox(
+                  width: constraints.maxWidth,
+                  height: constraints.maxWidth * 9 / 16,
+                  child: stage,
+                ),
+                Expanded(child: _buildPortraitDetails(ep)),
+              ],
+            ),
+          );
+        },
       ),
     );
   }
+}
+
+class _PlayerStatusPill extends StatelessWidget {
+  const _PlayerStatusPill({required this.icon, required this.label});
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    constraints: const BoxConstraints(maxWidth: 140),
+    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+    decoration: BoxDecoration(color: AppTheme.surfaceHigh, borderRadius: BorderRadius.circular(999), border: Border.all(color: AppTheme.border)),
+    child: Row(mainAxisSize: MainAxisSize.min, children: [
+      Icon(icon, size: 12, color: AppTheme.primarySoft),
+      const SizedBox(width: 5),
+      Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppTheme.textPrimary, fontSize: 10, fontWeight: FontWeight.w700))),
+    ]),
+  );
+}
+
+class _PlayerActionTile extends StatelessWidget {
+  const _PlayerActionTile({required this.icon, required this.title, required this.subtitle, required this.onTap});
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: AppTheme.surface,
+    borderRadius: BorderRadius.circular(14),
+    child: InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(14),
+      child: Container(
+        height: 76,
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 10),
+        decoration: BoxDecoration(borderRadius: BorderRadius.circular(14), border: Border.all(color: AppTheme.border)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Icon(icon, color: AppTheme.primarySoft, size: 17),
+          const Spacer(),
+          Text(title, style: const TextStyle(color: AppTheme.textPrimary, fontSize: 11, fontWeight: FontWeight.w800)),
+          Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppTheme.textSecondary, fontSize: 9, fontWeight: FontWeight.w500)),
+        ]),
+      ),
+    ),
+  );
 }
