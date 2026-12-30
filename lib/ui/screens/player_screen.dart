@@ -332,9 +332,19 @@ class _PlayerScreenState extends State<PlayerScreen> {
           await controller.seekTo(Duration(seconds: saved.positionSeconds));
         }
       }
+      if (!mounted ||
+          episodeGeneration != _episodeGeneration ||
+          !identical(_controller, controller)) {
+        return;
+      }
       controller.addListener(_handleControllerTick);
       if (wasPlaying || !isQualitySwitch) {
         await controller.play();
+      }
+      if (!mounted ||
+          episodeGeneration != _episodeGeneration ||
+          !identical(_controller, controller)) {
+        return;
       }
       _scheduleHideControls();
       _progressTimer = Timer.periodic(const Duration(seconds: 10), (_) {
