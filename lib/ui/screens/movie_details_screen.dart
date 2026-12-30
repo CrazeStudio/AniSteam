@@ -38,6 +38,8 @@ class _MovieDetailsScreenState extends State<MovieDetailsScreen> {
   String? _providersError;
   String? _extractingProvider;
   String? _inlineNotice;
+  int? _autoPlayingEpisode;
+  bool _autoPlayingWatchNow = false;
 
   int _season = 1;
   int _episode = 1;
@@ -289,6 +291,72 @@ int _fallbackEpisodeExtra = 0;
     );
   }
 
+  MoviePlayerCandidate? _pickBestCandidate() {
+    if (_candidates.isEmpty) return null;
+    final direct = _candidates
+        .where((c) => _isRealMediaUrl(c.directMedia))
+        .cast<MoviePlayerCandidate?>()
+        .firstOrNull;
+    if (direct != null) return direct;
+    final online = _candidates
+        .where((c) => c.isOnline)
+        .cast<MoviePlayerCandidate?>()
+        .firstOrNull;
+    if (online != null) return online;
+    return _candidates.first;
+  }
+
+  Future<void> _selectEpisodeAndPlay(int epNumber) async {
+    if (_autoPlayingEpisode != null || _autoPlayingWatchNow) return;
+    setState(() {
+      _episode = epNumber;
+      _autoPlayingEpisode = epNumber;
+      _inlineNotice = null;
+    });
+    try {
+      await _loadCandidates();
+      if (!mounted) return;
+      final best = _pickBestCandidate();
+      if (best == null) {
+        setState(() {
+          _inlineNotice = 'No playable server found for S$_season E$epNumber.';
+        });
+        return;
+      }
+      await _extractAndPlay(best);
+    } finally {
+      if (mounted) {
+        setState(() => _autoPlayingEpisode = null);
+      }
+    }
+  }
+
+  Future<void> _watchNow() async {
+    if (_autoPlayingEpisode != null || _autoPlayingWatchNow) return;
+    setState(() {
+      _autoPlayingWatchNow = true;
+      _inlineNotice = null;
+    });
+    try {
+      if (_candidates.isEmpty || _loadingProviders) {
+        await _loadCandidates();
+      }
+      if (!mounted) return;
+      final best = _pickBestCandidate();
+      if (best == null) {
+        setState(() {
+          _inlineNotice = 'No playable server found. Please try again.';
+        });
+        return;
+      }
+      await _extractAndPlay(best);
+    } finally {
+      if (mounted) {
+        setState(() => _autoPlayingWatchNow = false);
+      }
+    }
+  }
+
   String? _formatRuntime(int? minutes) {
     if (minutes == null || minutes <= 0) return null;
     final h = minutes ~/ 60;
@@ -467,6 +535,64 @@ int _fallbackEpisodeExtra = 0;
                       _metaChip(genre),
                   ],
                 ),
+                const SizedBox(height: 16),
+                SizedBox(
+                  width: double.infinity,
+                  height: 48,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: AppTheme.primaryGradient,
+                      borderRadius: BorderRadius.circular(14),
+                      boxShadow: [
+                        BoxShadow(
+                          color: AppTheme.primary.withValues(alpha: 0.35),
+                          blurRadius: 14,
+                          offset: const Offset(0, 6),
+                        ),
+                      ],
+                    ),
+                    child: Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(14),
+                        onTap: _autoPlayingWatchNow ? null : _watchNow,
+                        child: Center(
+                          child: _autoPlayingWatchNow
+                              ? const SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2.2,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(
+                                      Icons.play_arrow_rounded,
+                                      color: Colors.white,
+                                      size: 24,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Text(
+                                      item.isTv
+                                          ? 'Watch Now • S$_season E$_episode'
+                                          : 'Watch Now',
+                                      style: const TextStyle(
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w800,
+                                        color: Colors.white,
+                                        letterSpacing: 0.3,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
                 if (_loadingDetails) ...[
                   const SizedBox(height: 12),
                   const LinearProgressIndicator(
@@ -568,6 +694,16 @@ int _fallbackEpisodeExtra = 0;
                           children: [
                             for (int ep = 1; ep <= totalCount; ep++)
                               ChoiceChip(
+                                avatar: _autoPlayingEpisode == ep
+                                    ? const SizedBox(
+                                        width: 14,
+                                        height: 14,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                          color: Colors.white,
+                                        ),
+                                      )
+                                    : null,
                                 label: Text('EP $ep'),
                                 selected: _episode == ep,
                                 selectedColor: AppTheme.primary,
@@ -577,9 +713,7 @@ int _fallbackEpisodeExtra = 0;
                                   fontWeight: _episode == ep ? FontWeight.w700 : FontWeight.w500,
                                 ),
                                 onSelected: (_) {
-                                  if (_episode == ep) return;
-                                  setState(() => _episode = ep);
-                                  _loadCandidates();
+                                  _selectEpisodeAndPlay(ep);
                                 },
                               ),
                             ActionChip(
@@ -753,8 +887,7 @@ int _fallbackEpisodeExtra = 0;
 
     return GestureDetector(
       onTap: () {
-        setState(() => _episode = ep.episodeNumber);
-        _loadCandidates();
+        _selectEpisodeAndPlay(ep.episodeNumber);
       },
       child: Container(
         margin: const EdgeInsets.only(bottom: 10),
@@ -854,11 +987,21 @@ int _fallbackEpisodeExtra = 0;
             ),
             if (selected) ...[
               const SizedBox(width: 8),
-              const Icon(
-                Icons.play_circle_fill,
-                color: AppTheme.primary,
-                size: 22,
-              ),
+              if (_autoPlayingEpisode == ep.episodeNumber)
+                const SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: AppTheme.primary,
+                  ),
+                )
+              else
+                const Icon(
+                  Icons.play_circle_fill,
+                  color: AppTheme.primary,
+                  size: 22,
+                ),
             ],
           ],
         ),
