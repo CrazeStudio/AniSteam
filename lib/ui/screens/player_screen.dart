@@ -628,9 +628,23 @@ class _PlayerScreenState extends State<PlayerScreen> {
                             style: const TextStyle(color: Colors.white70),
                           ),
                           const SizedBox(height: 14),
-                          FilledButton(
-                            onPressed: _loadEpisode,
-                            child: const Text('Retry'),
+                          Wrap(
+                            alignment: WrapAlignment.center,
+                            spacing: 10,
+                            runSpacing: 8,
+                            children: [
+                              FilledButton.icon(
+                                onPressed: _loadEpisode,
+                                icon: const Icon(Icons.refresh_rounded, size: 18),
+                                label: const Text('Retry'),
+                              ),
+                              if (_servers.isNotEmpty)
+                                OutlinedButton.icon(
+                                  onPressed: () => _openSideSheet(1),
+                                  icon: const Icon(Icons.dns_rounded, size: 18),
+                                  label: const Text('Choose server'),
+                                ),
+                            ],
                           ),
                         ],
                       ),
@@ -730,6 +744,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
               onSeekRelative: (delta) => _seekRelative(delta),
               onToggleFullscreen: _toggleFullscreen,
               onOpenSideSheet: () => _openSideSheet(0),
+              onOpenEpisodesSheet: () => _openSideSheet(0),
+              onOpenServersSheet: () => _openSideSheet(1),
               onOpenQuality: () => _openSideSheet(2),
               onCycleSpeed: _cycleSpeed,
               onCycleFit: _cycleFit,
