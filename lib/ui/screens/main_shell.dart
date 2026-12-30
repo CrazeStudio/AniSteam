@@ -7,6 +7,7 @@ import '../theme/app_theme.dart';
 import 'browse_screen.dart';
 import 'home_screen.dart';
 import 'library_screen.dart';
+import 'movies_screen.dart';
 import 'settings_screen.dart';
 
 class MainShell extends StatefulWidget {
@@ -32,6 +33,7 @@ class _MainShellState extends State<MainShell> {
         onSeeAll: () => setState(() => _index = 1),
       ),
       BrowseScreen(repository: widget.repository, serverRepository: widget.serverRepository, library: widget.library),
+      MoviesScreen(serverRepository: widget.serverRepository, library: widget.library),
       LibraryScreen(repository: widget.repository, serverRepository: widget.serverRepository, library: widget.library),
       SettingsScreen(repository: widget.repository, serverRepository: widget.serverRepository, library: widget.library),
     ];
@@ -51,6 +53,7 @@ class _MainShellState extends State<MainShell> {
                   destinations: const [
                     NavigationRailDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home_rounded, color: AppTheme.primary), label: Text('Home')),
                     NavigationRailDestination(icon: Icon(Icons.explore_outlined), selectedIcon: Icon(Icons.explore_rounded, color: AppTheme.primary), label: Text('Browse')),
+                    NavigationRailDestination(icon: Icon(Icons.movie_filter_outlined), selectedIcon: Icon(Icons.movie_filter_rounded, color: AppTheme.primary), label: Text('Movies')),
                     NavigationRailDestination(icon: Icon(Icons.bookmarks_outlined), selectedIcon: Icon(Icons.bookmarks_rounded, color: AppTheme.primary), label: Text('My List')),
                     NavigationRailDestination(icon: Icon(Icons.tune_outlined), selectedIcon: Icon(Icons.tune_rounded, color: AppTheme.primary), label: Text('Settings')),
                   ],
@@ -84,8 +87,9 @@ class _MainShellState extends State<MainShell> {
                     children: [
                       _dockItem(0, Icons.home_rounded, Icons.home_outlined, 'Home'),
                       _dockItem(1, Icons.explore_rounded, Icons.explore_outlined, 'Browse'),
-                      _dockItem(2, Icons.bookmarks_rounded, Icons.bookmarks_outlined, 'My List'),
-                      _dockItem(3, Icons.tune_rounded, Icons.tune_outlined, 'Settings'),
+                      _dockItem(2, Icons.movie_filter_rounded, Icons.movie_filter_outlined, 'Movies'),
+                      _dockItem(3, Icons.bookmarks_rounded, Icons.bookmarks_outlined, 'My List'),
+                      _dockItem(4, Icons.tune_rounded, Icons.tune_outlined, 'Settings'),
                     ],
                   ),
                 ),
