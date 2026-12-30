@@ -91,11 +91,11 @@ void main() {
       final client = MockClient((request) async {
         expect(request.url.toString(), 'https://cdn.example/master.m3u8?token=abc');
         return http.Response(
-          '#EXTM3U\\n'
-          '#EXT-X-STREAM-INF:BANDWIDTH=1800000,RESOLUTION=1280x720\\n'
-          '720/index.m3u8?token=abc\\n'
-          '#EXT-X-STREAM-INF:BANDWIDTH=650000,RESOLUTION=854x480\\n'
-          '../480/index.m3u8?token=abc\\n',
+          '#EXTM3U\n'
+          '#EXT-X-STREAM-INF:BANDWIDTH=1800000,RESOLUTION=1280x720\n'
+          '720/index.m3u8?token=abc\n'
+          '#EXT-X-STREAM-INF:BANDWIDTH=650000,RESOLUTION=854x480\n'
+          '../480/index.m3u8?token=abc\n',
           200,
           request: request,
           headers: {'content-type': 'application/vnd.apple.mpegurl'},
@@ -120,7 +120,7 @@ void main() {
 
     test('returns Auto when the playlist is a media playlist', () async {
       final client = MockClient((request) async => http.Response(
-            '#EXTM3U\\n#EXTINF:6.0,\\nsegment-1.ts\\n',
+            '#EXTM3U\n#EXTINF:6.0,\nsegment-1.ts\n',
             200,
             request: request,
           ));
