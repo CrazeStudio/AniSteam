@@ -237,7 +237,7 @@ int _fallbackEpisodeExtra = 0;
           episodes: [episodeItem],
           initialIndex: 0,
           serverRepository: widget.serverRepository,
-          library: widget.library,
+          library: widget.library, initialServers: [serverEntry],
         ),
       ),
     );
