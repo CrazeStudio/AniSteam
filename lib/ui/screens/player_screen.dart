@@ -4,8 +4,11 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
+import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 import '../../core/models/anime_models.dart';
+import '../../core/api/playback_quality_resolver.dart';
+import '../../core/api/provider_playback_resolver.dart';
 import '../../core/repo/library_store.dart';
 import '../../core/repo/server_repository.dart';
 import '../theme/app_theme.dart';
@@ -61,6 +64,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
   ServerEntry? _selectedServer;
   List<PlaybackSource> _sources = const [];
   PlaybackSource? _selectedSource;
+  InAppWebViewController? _embedController;
+  String? _embedUrl;
+  bool _showEmbedFallback = false;
+  bool _embedLoading = false;
+  String? _embedError;
+  bool _captureClaimed = false;
 
   String get _fitLabel => switch (_fitMode) {
         _VideoFitMode.fit => 'Fit',
@@ -118,6 +127,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
       _sources = const [];
       _selectedServer = null;
       _selectedSource = null;
+      _embedUrl = null;
+      _showEmbedFallback = false;
+      _embedLoading = false;
+      _embedError = null;
+      _embedController = null;
+      _captureClaimed = false;
     });
     try {
       final servers = await widget.serverRepository.getServers(
@@ -152,6 +167,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _triedServerIds.add(server.id);
     setState(() {
       _selectedServer = server;
+      _showEmbedFallback = false;
+      _embedUrl = null;
+      _embedController = null;
+      _embedLoading = false;
+      _embedError = null;
+      _captureClaimed = false;
       _loading = true;
       _statusText = 'Resolving ${server.name}...';
       _error = null;
@@ -162,13 +183,16 @@ class _PlayerScreenState extends State<PlayerScreen> {
       if (!mounted) return;
       final playable = allSources.where((s) => !s.isEmbed).toList();
       if (playable.isEmpty) {
+        final embedSources = allSources.where((source) => source.isEmbed).toList(growable: false);
+        if (embedSources.isNotEmpty && embedSources.first.url.isNotEmpty) {
+          _openEmbedFallback(embedSources.first.url);
+          return;
+        }
         final provider = allSources.isNotEmpty ? allSources.first.provider : server.name;
-        if (!_tryFallbackServer(
-            'Embedded $provider player is not directly playable natively; trying next server.')) {
+        if (!_tryFallbackServer('Could not extract $provider; trying another server.')) {
           setState(() {
             _loading = false;
-            _error =
-                'This server returned an embed page ($provider) without a direct stream.';
+            _error = 'No playable stream was returned by $provider.';
           });
         }
         return;
@@ -251,12 +275,117 @@ class _PlayerScreenState extends State<PlayerScreen> {
       setState(() => _loading = false);
     } catch (e) {
       if (!mounted) return;
+      final provider = source.provider.toLowerCase();
+      final fallbackUrl = _selectedServer == null
+          ? null
+          : widget.serverRepository.embedUrlForServer(_selectedServer!.id);
+      if ((provider == 'ravok' || provider == 'abyss') &&
+          fallbackUrl != null &&
+          fallbackUrl.isNotEmpty) {
+        _openEmbedFallback(fallbackUrl);
+        return;
+      }
       if (!_tryFallbackServer('Playback failed: $e')) {
         setState(() {
           _loading = false;
           _error = 'Playback failed: $e';
         });
       }
+    }
+  }
+
+  void _openEmbedFallback(String rawUrl) {
+    final uri = Uri.tryParse(rawUrl.trim());
+    if (uri == null ||
+        (uri.scheme != 'https' && uri.scheme != 'http') ||
+        uri.host.isEmpty) {
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _error = 'The selected provider returned an invalid player URL.';
+        });
+      }
+      return;
+    }
+    _controller?.pause();
+    setState(() {
+      _embedUrl = uri.toString();
+      _showEmbedFallback = true;
+      _embedLoading = true;
+      _embedError = null;
+      _embedController = null;
+      _captureClaimed = false;
+      _sources = const [];
+      _selectedSource = null;
+      _loading = false;
+      _error = null;
+      _statusText = 'Opening embedded player…';
+    });
+  }
+
+  Future<void> _captureProviderMedia(
+    String rawUrl,
+    Map<String, String> requestHeaders,
+  ) async {
+    if (!mounted || !_showEmbedFallback || _captureClaimed ||
+        !ProviderPlaybackResolver.isCapturableProviderMediaUrl(rawUrl)) {
+      return;
+    }
+    _captureClaimed = true;
+    try {
+      final pageUri = Uri.tryParse(_embedUrl ?? '');
+      final mediaUri = Uri.tryParse(rawUrl);
+      if (pageUri == null || mediaUri == null) {
+        _captureClaimed = false;
+        return;
+      }
+      String? header(String name) {
+        for (final entry in requestHeaders.entries) {
+          if (entry.key.toLowerCase() == name.toLowerCase()) return entry.value;
+        }
+        return null;
+      }
+
+      var cookie = header('Cookie');
+      if (cookie == null || cookie.isEmpty) {
+        final cookies = await CookieManager.instance().getCookies(
+          url: WebUri(mediaUri.toString()),
+        );
+        cookie = cookies.map((item) => '${item.name}=${item.value}').join('; ');
+      }
+      final headers = <String, String>{
+        'User-Agent': header('User-Agent') ??
+            'Mozilla/5.0 (Linux; Android 13; Pixel 7 Pro) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36',
+        'Accept': header('Accept') ??
+            'application/vnd.apple.mpegurl,application/x-mpegURL,application/dash+xml,video/*,*/*',
+        'Referer': pageUri.toString(),
+        'Origin': pageUri.origin,
+        if (cookie.isNotEmpty) 'Cookie': cookie,
+      };
+
+      final sources = await PlaybackQualityResolver.resolveAllQualities(
+        mediaUri.toString(),
+        serverHeaders: headers,
+      );
+      final playable = sources
+          .where((source) => !source.isEmbed && source.url.isNotEmpty)
+          .toList(growable: false);
+      if (!mounted) return;
+      if (playable.isEmpty) {
+        _captureClaimed = false;
+        return;
+      }
+
+      setState(() {
+        _sources = playable;
+        _showEmbedFallback = false;
+        _embedUrl = null;
+        _embedError = null;
+        _embedLoading = false;
+      });
+      await _playSource(playable.first, isQualitySwitch: false);
+    } catch (_) {
+      _captureClaimed = false;
     }
   }
 
@@ -296,6 +425,44 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   void _openSideSheet(int tab) {
     _hideTimer?.cancel();
+    final size = MediaQuery.sizeOf(context);
+    if (size.height >= size.width) {
+      unawaited(showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        backgroundColor: Colors.transparent,
+        builder: (sheetContext) => SizedBox(
+          height: (size.height * 0.78).clamp(360.0, 680.0).toDouble(),
+          width: double.infinity,
+          child: PlayerSideSheet(
+            initialTab: tab,
+            episodes: widget.episodes,
+            currentEpisodeIndex: _episodeIndex,
+            servers: _servers,
+            selectedServer: _selectedServer,
+            sources: _sources,
+            selectedSource: _selectedSource,
+            onEpisodeSelected: (index) {
+              Navigator.of(sheetContext).pop();
+              _saveProgressSnapshot();
+              setState(() => _episodeIndex = index);
+              _loadEpisode();
+            },
+            onServerSelected: (server) {
+              Navigator.of(sheetContext).pop();
+              _selectServer(server);
+            },
+            onSourceSelected: (source) {
+              Navigator.of(sheetContext).pop();
+              _playSource(source, isQualitySwitch: true);
+            },
+            onClose: () => Navigator.of(sheetContext).pop(),
+          ),
+        ),
+      ));
+      return;
+    }
     setState(() {
       _sideSheetTab = tab;
       _showSideSheet = true;
@@ -431,6 +598,110 @@ class _PlayerScreenState extends State<PlayerScreen> {
     };
   }
 
+  Widget _buildPortraitDetails(EpisodeItem episode) {
+    final nextIndex = _episodeIndex + 1;
+    final nextEpisode = nextIndex < widget.episodes.length ? widget.episodes[nextIndex] : null;
+    final serverName = _selectedServer?.name ?? 'Auto select';
+    return ColoredBox(
+      color: AppTheme.bg,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(18, 18, 18, 28),
+        children: [
+          Row(children: [
+            Container(width: 7, height: 7, decoration: const BoxDecoration(color: AppTheme.success, shape: BoxShape.circle)),
+            const SizedBox(width: 8),
+            const Text('NOW PLAYING', style: TextStyle(color: AppTheme.textSecondary, fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 1.3)),
+            const Spacer(),
+            if (_selectedServer != null) _PlayerStatusPill(icon: Icons.dns_rounded, label: serverName),
+          ]),
+          const SizedBox(height: 12),
+          Text(widget.anime.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppTheme.textPrimary, fontSize: 21, height: 1.15, fontWeight: FontWeight.w800, letterSpacing: -.55)),
+          const SizedBox(height: 5),
+          Text(episode.displayTitle, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppTheme.textSecondary, fontSize: 13, height: 1.35)),
+          const SizedBox(height: 18),
+          Row(children: [
+            Expanded(child: _PlayerActionTile(icon: Icons.playlist_play_rounded, title: 'Episodes', subtitle: '${widget.episodes.length} available', onTap: () => _openSideSheet(0))),
+            const SizedBox(width: 9),
+            Expanded(child: _PlayerActionTile(icon: Icons.dns_rounded, title: 'Servers', subtitle: serverName, onTap: () => _openSideSheet(1))),
+            const SizedBox(width: 9),
+            Expanded(child: _PlayerActionTile(icon: Icons.high_quality_rounded, title: 'Quality', subtitle: _selectedSource?.quality ?? 'Auto', onTap: () => _openSideSheet(2))),
+          ]),
+          if (_selectedSource != null) ...[
+            const SizedBox(height: 14),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(color: AppTheme.surface, borderRadius: BorderRadius.circular(13), border: Border.all(color: AppTheme.border)),
+              child: Row(children: [
+                const Icon(Icons.graphic_eq_rounded, color: AppTheme.primarySoft, size: 18),
+                const SizedBox(width: 9),
+                Expanded(child: Text('${_selectedSource!.provider} · ${_selectedSource!.format.name.toUpperCase()}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppTheme.textSecondary, fontSize: 11, fontWeight: FontWeight.w700))),
+                Text(_selectedSource!.quality, style: const TextStyle(color: AppTheme.textPrimary, fontSize: 11, fontWeight: FontWeight.w800)),
+              ]),
+            ),
+          ],
+          if (_error != null && !_loading) ...[
+            const SizedBox(height: 18),
+            Container(
+              padding: const EdgeInsets.all(15),
+              decoration: BoxDecoration(color: AppTheme.danger.withValues(alpha: .07), borderRadius: BorderRadius.circular(16), border: Border.all(color: AppTheme.danger.withValues(alpha: .3))),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Row(children: [Icon(Icons.error_outline_rounded, color: AppTheme.danger, size: 18), SizedBox(width: 8), Text('Playback interrupted', style: TextStyle(color: AppTheme.textPrimary, fontWeight: FontWeight.w800))]),
+                const SizedBox(height: 7),
+                Text(_error!, maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppTheme.textSecondary, fontSize: 12, height: 1.35)),
+                const SizedBox(height: 12),
+                Wrap(spacing: 8, children: [
+                  FilledButton.tonalIcon(onPressed: _loadEpisode, icon: const Icon(Icons.refresh_rounded, size: 17), label: const Text('Retry')),
+                  OutlinedButton.icon(onPressed: () => _openSideSheet(1), icon: const Icon(Icons.dns_rounded, size: 17), label: const Text('Change server')),
+                ]),
+              ]),
+            ),
+          ],
+          if (nextEpisode != null) ...[
+            const SizedBox(height: 24),
+            const Text('UP NEXT', style: TextStyle(color: AppTheme.textSecondary, fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 1.4)),
+            const SizedBox(height: 10),
+            Material(
+              color: AppTheme.surface,
+              borderRadius: BorderRadius.circular(17),
+              child: InkWell(
+                onTap: () {
+                  _saveProgressSnapshot();
+                  setState(() => _episodeIndex = nextIndex);
+                  _loadEpisode();
+                },
+                borderRadius: BorderRadius.circular(17),
+                child: Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(borderRadius: BorderRadius.circular(17), border: Border.all(color: AppTheme.border)),
+                  child: Row(children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(11),
+                      child: CachedNetworkImage(
+                        imageUrl: widget.anime.posterUrl,
+                        width: 92,
+                        height: 60,
+                        fit: BoxFit.cover,
+                        errorWidget: (_, __, ___) => const SizedBox(width: 92, height: 60, child: ColoredBox(color: AppTheme.surfaceHigh, child: Icon(Icons.movie_outlined, color: AppTheme.textSecondary))),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text('EPISODE ${nextEpisode.number}', style: const TextStyle(color: AppTheme.primarySoft, fontSize: 9, fontWeight: FontWeight.w900, letterSpacing: 1)),
+                      const SizedBox(height: 4),
+                      Text(nextEpisode.displayTitle, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppTheme.textPrimary, fontSize: 12, fontWeight: FontWeight.w700)),
+                    ])),
+                    const SizedBox(width: 8),
+                    const Icon(Icons.play_circle_fill_rounded, color: AppTheme.primary, size: 30),
+                  ]),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final ep = widget.episodes[_episodeIndex];
@@ -440,8 +711,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final skipDur = Duration(seconds: skipSeconds);
 
     return Scaffold(
-      backgroundColor: Colors.black,
-      body: Stack(
+      backgroundColor: AppTheme.bg,
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final portraitMode = constraints.maxHeight >= constraints.maxWidth;
+          final stage = Stack(
         fit: StackFit.expand,
         children: [
           // Always render blurred poster/banner backdrop for zero black flash
@@ -457,8 +731,162 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 : const SizedBox.shrink(),
           ),
 
+          if (_showEmbedFallback && _embedUrl != null)
+            Positioned.fill(
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  InAppWebView(
+                    key: ValueKey(_embedUrl),
+                    initialUrlRequest: URLRequest(url: WebUri(_embedUrl!)),
+                    initialSettings: InAppWebViewSettings(
+                      javaScriptEnabled: true,
+                      domStorageEnabled: true,
+                      databaseEnabled: true,
+                      mediaPlaybackRequiresUserGesture: false,
+                      loadsImagesAutomatically: true,
+                      javaScriptCanOpenWindowsAutomatically: false,
+                      supportMultipleWindows: false,
+                      useWideViewPort: true,
+                      loadWithOverviewMode: true,
+                      allowFileAccess: false,
+                      allowContentAccess: true,
+                      mixedContentMode: MixedContentMode.MIXED_CONTENT_ALWAYS_ALLOW,
+                      thirdPartyCookiesEnabled: true,
+                      useShouldInterceptRequest: true,
+                      userAgent: 'Mozilla/5.0 (Linux; Android 13; Pixel 7 Pro) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36',
+                    ),
+                    onWebViewCreated: (controller) {
+                      _embedController = controller;
+                    },
+                    shouldInterceptRequest: (controller, request) async {
+                      if ((request.method ?? 'GET').toUpperCase() == 'GET') {
+                        unawaited(_captureProviderMedia(
+                          request.url.toString(),
+                          request.headers ?? const <String, String>{},
+                        ));
+                      }
+                      return null;
+                    },
+                    onLoadStart: (controller, url) {
+                      if (mounted) setState(() {
+                        _embedLoading = true;
+                        _embedError = null;
+                      });
+                    },
+                    onLoadStop: (controller, url) {
+                      if (mounted) setState(() => _embedLoading = false);
+                    },
+                    onReceivedError: (controller, request, error) {
+                      if (request.isForMainFrame == true && mounted) {
+                        setState(() {
+                          _embedLoading = false;
+                          _embedError = error.description;
+                        });
+                      }
+                    },
+                    onReceivedHttpError: (controller, request, response) {
+                      if (request.isForMainFrame == true &&
+                          response.statusCode != null &&
+                          response.statusCode! >= 400 &&
+                          mounted) {
+                        setState(() {
+                          _embedLoading = false;
+                          _embedError = 'Player server returned HTTP ${response.statusCode}.';
+                        });
+                      }
+                    },
+                  ),
+                  if (_embedLoading)
+                    const Align(
+                      alignment: Alignment.topCenter,
+                      child: LinearProgressIndicator(
+                        minHeight: 2,
+                        color: AppTheme.primary,
+                        backgroundColor: Colors.transparent,
+                      ),
+                    ),
+                  if (_embedError != null)
+                    Center(
+                      child: Container(
+                        margin: const EdgeInsets.all(24),
+                        padding: const EdgeInsets.all(18),
+                        decoration: BoxDecoration(
+                          color: AppTheme.bg.withValues(alpha: 0.94),
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(color: AppTheme.border),
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.web_asset_off_rounded, color: AppTheme.primarySoft, size: 32),
+                            const SizedBox(height: 10),
+                            const Text('Embedded player failed', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+                            const SizedBox(height: 6),
+                            Text(_embedError!, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                            const SizedBox(height: 10),
+                            OutlinedButton.icon(
+                              onPressed: () {
+                                setState(() {
+                                  _embedLoading = true;
+                                  _embedError = null;
+                                  _captureClaimed = false;
+                                });
+                                _embedController?.reload();
+                              },
+                              icon: const Icon(Icons.refresh_rounded),
+                              label: const Text('Reload player'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+
+          if (_showEmbedFallback)
+            Positioned(
+              left: 0,
+              right: 0,
+              top: 0,
+              child: SafeArea(
+                bottom: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+                  child: Row(
+                    children: [
+                      IconButton(
+                        tooltip: 'Back',
+                        onPressed: () => Navigator.of(context).pop(),
+                        icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
+                      ),
+                      Expanded(
+                        child: Text(
+                          _embedLoading ? 'Connecting to provider…' : 'Embedded player · capturing stream',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Episodes',
+                        onPressed: () => _openSideSheet(0),
+                        icon: const Icon(Icons.list_rounded, color: Colors.white),
+                      ),
+                      IconButton(
+                        tooltip: 'Servers',
+                        onPressed: () => _openSideSheet(1),
+                        icon: const Icon(Icons.dns_rounded, color: Colors.white),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+
           // Gesture layer (tap to toggle HUD, double-tap left/right to seek)
-          if (!_isLocked)
+          if (!_isLocked && !_showEmbedFallback)
             Positioned.fill(
               child: Row(
                 children: [
@@ -596,7 +1024,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
             ),
 
           // Error overlay
-          if (_error != null && !_loading)
+          if (_error != null && !_loading && !portraitMode)
             Center(
               child: Padding(
                 padding: const EdgeInsets.all(24),
@@ -628,9 +1056,23 @@ class _PlayerScreenState extends State<PlayerScreen> {
                             style: const TextStyle(color: Colors.white70),
                           ),
                           const SizedBox(height: 14),
-                          FilledButton(
-                            onPressed: _loadEpisode,
-                            child: const Text('Retry'),
+                          Wrap(
+                            alignment: WrapAlignment.center,
+                            spacing: 10,
+                            runSpacing: 8,
+                            children: [
+                              FilledButton.icon(
+                                onPressed: _loadEpisode,
+                                icon: const Icon(Icons.refresh_rounded, size: 18),
+                                label: const Text('Retry'),
+                              ),
+                              if (_servers.isNotEmpty)
+                                OutlinedButton.icon(
+                                  onPressed: () => _openSideSheet(1),
+                                  icon: const Icon(Icons.dns_rounded, size: 18),
+                                  label: const Text('Choose server'),
+                                ),
+                            ],
                           ),
                         ],
                       ),
@@ -730,6 +1172,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
               onSeekRelative: (delta) => _seekRelative(delta),
               onToggleFullscreen: _toggleFullscreen,
               onOpenSideSheet: () => _openSideSheet(0),
+              onOpenEpisodesSheet: () => _openSideSheet(0),
+              onOpenServersSheet: () => _openSideSheet(1),
               onOpenQuality: () => _openSideSheet(2),
               onCycleSpeed: _cycleSpeed,
               onCycleFit: _cycleFit,
@@ -783,7 +1227,70 @@ class _PlayerScreenState extends State<PlayerScreen> {
               ),
             ),
         ],
+      );
+          if (!portraitMode) return stage;
+          return ColoredBox(
+            color: AppTheme.bg,
+            child: Column(
+              children: [
+                SizedBox(
+                  width: constraints.maxWidth,
+                  height: constraints.maxWidth * 9 / 16,
+                  child: stage,
+                ),
+                Expanded(child: _buildPortraitDetails(ep)),
+              ],
+            ),
+          );
+        },
       ),
     );
   }
+}
+
+class _PlayerStatusPill extends StatelessWidget {
+  const _PlayerStatusPill({required this.icon, required this.label});
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    constraints: const BoxConstraints(maxWidth: 140),
+    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+    decoration: BoxDecoration(color: AppTheme.surfaceHigh, borderRadius: BorderRadius.circular(999), border: Border.all(color: AppTheme.border)),
+    child: Row(mainAxisSize: MainAxisSize.min, children: [
+      Icon(icon, size: 12, color: AppTheme.primarySoft),
+      const SizedBox(width: 5),
+      Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppTheme.textPrimary, fontSize: 10, fontWeight: FontWeight.w700))),
+    ]),
+  );
+}
+
+class _PlayerActionTile extends StatelessWidget {
+  const _PlayerActionTile({required this.icon, required this.title, required this.subtitle, required this.onTap});
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: AppTheme.surface,
+    borderRadius: BorderRadius.circular(14),
+    child: InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(14),
+      child: Container(
+        height: 76,
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 10),
+        decoration: BoxDecoration(borderRadius: BorderRadius.circular(14), border: Border.all(color: AppTheme.border)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Icon(icon, color: AppTheme.primarySoft, size: 17),
+          const Spacer(),
+          Text(title, style: const TextStyle(color: AppTheme.textPrimary, fontSize: 11, fontWeight: FontWeight.w800)),
+          Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppTheme.textSecondary, fontSize: 9, fontWeight: FontWeight.w500)),
+        ]),
+      ),
+    ),
+  );
 }

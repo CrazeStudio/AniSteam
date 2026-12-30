@@ -51,6 +51,15 @@ class ProviderPlaybackResolver {
 
   static bool isDirectMedia(String url) => detectFormat(url) != StreamFormat.unknown;
 
+  static bool isCapturableProviderMediaUrl(String rawUrl) {
+    final uri = Uri.tryParse(rawUrl.trim());
+    if (uri == null) return false;
+    final scheme = uri.scheme.toLowerCase();
+    if ((scheme != 'https' && scheme != 'http') || uri.host.isEmpty) return false;
+    final path = uri.path.toLowerCase();
+    return const ['.m3u8', '.mpd', '.mp4', '.m4v', '.webm'].any(path.endsWith);
+  }
+
   /// Resolves a player/embed URL into a playback-ready [PlaybackSource].
   static Future<PlaybackSource> resolveUrl(
     String rawUrl, {
@@ -101,52 +110,95 @@ class ProviderPlaybackResolver {
   }
 
   /// Resolves Ravok player pages via `POST /player/index.php?data=<videoId>&do=getVideo`.
+  /// Resolves Ravok using the same page → cookie → getVideo flow as AniSteam-2.
   static Future<PlaybackSource?> _resolveRavok(String pageUrl, {http.Client? client}) async {
     final uri = Uri.tryParse(pageUrl);
-    if (uri == null) return null;
+    if (uri == null || !isRavokHost(pageUrl)) return null;
 
-    final videoId = uri.queryParameters['v'] ??
-        uri.queryParameters['id'] ??
-        (uri.pathSegments.isNotEmpty ? uri.pathSegments.last : '');
-    if (videoId.isEmpty) return null;
+    final videoId = uri.queryParameters['data'] ??
+        RegExp(r'/video/([A-Za-z0-9_-]{8,128})/?')
+            .firstMatch(uri.path)
+            ?.group(1) ??
+        uri.queryParameters['v'] ??
+        uri.queryParameters['id'];
+    if (videoId == null || !RegExp(r'^[A-Za-z0-9_-]{1,128}$').hasMatch(videoId)) {
+      return null;
+    }
 
-    final origin = '${uri.scheme}://${uri.host}';
-    final postUri = Uri.parse('$origin/player/index.php?data=$videoId&do=getVideo');
     final httpClient = client ?? http.Client();
     final shouldClose = client == null;
-
     try {
-      final resp = await httpClient
-          .post(
-            postUri,
-            headers: HeaderValidator.sanitize({
-              'User-Agent': _defaultUserAgent,
-              'Accept': 'application/json, text/javascript, */*; q=0.01',
-              'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
-              'Referer': pageUrl,
-              'Origin': origin,
-              'X-Requested-With': 'XMLHttpRequest',
-            }),
-            body: {'hash': videoId, 'r': pageUrl},
-          )
-          .timeout(const Duration(seconds: 12));
+      // Ravok's endpoint may depend on cookies and the canonical page URL.
+      final pageResponse = await httpClient.get(
+        uri,
+        headers: HeaderValidator.sanitize({
+          'User-Agent': _defaultUserAgent,
+          'Accept': 'text/html,application/xhtml+xml,application/json,*/*',
+        }),
+      ).timeout(const Duration(seconds: 12));
+      if (pageResponse.statusCode < 200 || pageResponse.statusCode >= 300) {
+        return null;
+      }
 
-      if (resp.statusCode < 200 || resp.statusCode >= 300) return null;
-      final decoded = jsonDecode(resp.body);
+      final finalPageUri = pageResponse.request?.url ?? uri;
+      if (finalPageUri.scheme != 'https' || !isRavokHost(finalPageUri.toString())) {
+        return null;
+      }
+      final finalPage = finalPageUri.toString();
+      final origin = '${finalPageUri.scheme}://${finalPageUri.host}';
+
+      final cookies = <String>[];
+      final setCookie = pageResponse.headers['set-cookie'];
+      if (setCookie != null && setCookie.isNotEmpty) {
+        for (final part in setCookie.split(RegExp(r',(?=\s*[^;,=\s]+=)'))) {
+          final pair = part.trim().split(';').first.trim();
+          if (pair.contains('=')) cookies.add(pair);
+        }
+      }
+
+      final endpoint = finalPageUri.replace(
+        path: '/player/index.php',
+        queryParameters: {'data': videoId, 'do': 'getVideo'},
+        fragment: '',
+      );
+      final requestHeaders = <String, String>{
+        'User-Agent': _defaultUserAgent,
+        'Accept': 'application/json, text/javascript, */*; q=0.01',
+        'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+        'Referer': finalPage,
+        'Origin': origin,
+        'X-Requested-With': 'XMLHttpRequest',
+        if (cookies.isNotEmpty) 'Cookie': cookies.join('; '),
+      };
+
+      final response = await httpClient.post(
+        endpoint,
+        headers: HeaderValidator.sanitize(requestHeaders),
+        body: {'hash': videoId, 'r': finalPage},
+      ).timeout(const Duration(seconds: 15));
+      if (response.statusCode < 200 || response.statusCode >= 300) return null;
+
+      final decoded = jsonDecode(response.body);
       if (decoded is! Map<String, dynamic>) return null;
-
       final videoSource = (decoded['videoSource'] ?? '').toString().trim();
       if (videoSource.isEmpty) return null;
 
-      final absolute = uri.resolve(videoSource).toString();
+      final mediaUri = finalPageUri.resolve(videoSource);
+      if (mediaUri.scheme != 'https' || mediaUri.host.isEmpty) return null;
+      final mime = decoded['hls'] == true
+          ? StreamFormat.hls
+          : detectFormat(mediaUri.toString());
+      if (mime == StreamFormat.unknown) return null;
+
       return PlaybackSource(
-        url: absolute,
-        format: decoded['hls'] == true ? StreamFormat.hls : detectFormat(absolute),
+        url: mediaUri.toString(),
+        format: mime,
         provider: 'Ravok',
         headers: HeaderValidator.sanitize({
           'User-Agent': _defaultUserAgent,
-          'Referer': pageUrl,
+          'Referer': finalPage,
           'Origin': origin,
+          if (cookies.isNotEmpty) 'Cookie': cookies.join('; '),
         }),
       );
     } catch (_) {
