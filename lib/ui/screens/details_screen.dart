@@ -1,5 +1,5 @@
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart'; import '../../core/api/jikan_service.dart';
 import '../../core/config/api_config.dart';
 import '../../core/models/anime_models.dart';
 import '../../core/repo/anisteam_repository.dart';
@@ -23,7 +23,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
   AnimeDetails? _details;
   bool _loading = true;
   bool _expandedSynopsis = false;
-  String? _error;
+  String? _error; final JikanService _jikan = JikanService(); JikanAnimeMeta? _jikanMeta; Map<int, JikanEpisodeMeta> _jikanEpisodes = const {};
 
   @override
   void initState() {
@@ -36,7 +36,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
     try {
       final details = await widget.repository.getDetails(item: widget.initialItem);
       if (!mounted) return;
-      setState(() { _details = details; _loading = false; });
+      setState(() { _details = details; _loading = false; }); _enrichWithJikan(details.anime.title.isNotEmpty ? details.anime.title : widget.initialItem.title);
       if (!widget.initialItem.isAnimeSalt && details.episodes.isNotEmpty) {
         widget.serverRepository.getServers(anime: details.anime, episode: details.episodes.first).ignore();
       }
@@ -45,7 +45,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
       setState(() { _error = e.toString(); _loading = false; });
     }
   }
-
+  Future<void> _enrichWithJikan(String title) async { final meta = await _jikan.fetchAnimeMeta(title); if (!mounted || meta == null) return; setState(() => _jikanMeta = meta); final eps = await _jikan.fetchEpisodesMeta(meta.malId); if (!mounted || eps.isEmpty) return; setState(() => _jikanEpisodes = eps); }
   void _playEpisode(int index) {
     final details = _details;
     if (details == null || details.episodes.isEmpty) return;
@@ -65,7 +65,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
     final anime = _details?.anime ?? widget.initialItem;
     final episodes = _details?.episodes ?? const <EpisodeItem>[];
     final progress = widget.library.progressFor(widget.initialItem.id);
-
+    final jikan = _jikanMeta; final heroPoster = (jikan?.posterUrl?.isNotEmpty == true) ? jikan!.posterUrl! : anime.posterUrl; final heroBanner = (jikan?.bannerUrl?.isNotEmpty == true) ? jikan!.bannerUrl! : ((anime.bannerUrl?.isNotEmpty == true) ? anime.bannerUrl! : heroPoster); final displayRating = (anime.rating?.isNotEmpty == true) ? anime.rating : (jikan?.score?.toStringAsFixed(1)); final displayYear = (anime.year?.isNotEmpty == true) ? anime.year : jikan?.year?.toString(); final displayStatus = (anime.status?.isNotEmpty == true) ? anime.status : jikan?.status; final displaySynopsis = (anime.synopsis?.isNotEmpty == true) ? anime.synopsis : jikan?.synopsis; final displayGenres = anime.genres.isNotEmpty ? anime.genres : (jikan?.genres ?? const <String>[]);
     return Scaffold(
       body: CustomScrollView(
         slivers: [
@@ -77,8 +77,8 @@ class _DetailsScreenState extends State<DetailsScreen> {
               background: Stack(
                 fit: StackFit.expand,
                 children: [
-                  if ((anime.bannerUrl ?? anime.posterUrl).isNotEmpty)
-                    CachedNetworkImage(imageUrl: anime.bannerUrl ?? anime.posterUrl, fit: BoxFit.cover, errorWidget: (_, __, ___) => Container(color: AppTheme.surfaceHigh))
+                  if ((heroBanner).isNotEmpty)
+                    CachedNetworkImage(imageUrl: heroBanner, fit: BoxFit.cover, errorWidget: (_, __, ___) => Container(color: AppTheme.surfaceHigh))
                   else
                     Container(color: AppTheme.surfaceHigh),
                   const DecoratedBox(
@@ -102,7 +102,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
                           ),
                           child: ClipRRect(
                             borderRadius: BorderRadius.circular(14),
-                            child: CachedNetworkImage(imageUrl: anime.posterUrl, fit: BoxFit.cover, errorWidget: (_, __, ___) => Container(color: AppTheme.surfaceHigh)),
+                            child: CachedNetworkImage(imageUrl: heroPoster, fit: BoxFit.cover, errorWidget: (_, __, ___) => Container(color: AppTheme.surfaceHigh)),
                           ),
                         ),
                         const SizedBox(width: 14),
@@ -111,12 +111,12 @@ class _DetailsScreenState extends State<DetailsScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              if (anime.rating != null)
+                              if (displayRating != null)
                                 Container(
                                   margin: const EdgeInsets.only(bottom: 6),
                                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                                   decoration: BoxDecoration(color: AppTheme.accent.withValues(alpha: 0.2), borderRadius: BorderRadius.circular(999)),
-                                  child: Text('★ ${anime.rating}', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: AppTheme.accent)),
+                                  child: Text('★ $displayRating', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: AppTheme.accent)),
                                 ),
                               Text(
                                 anime.title.isNotEmpty ? anime.title : widget.initialItem.title,
