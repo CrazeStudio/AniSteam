@@ -60,7 +60,7 @@ class _AniSteamAppState extends State<AniSteamApp> {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'AniSteam',
+      title: 'Anisteam',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.darkTheme,
       home: MainShell(
