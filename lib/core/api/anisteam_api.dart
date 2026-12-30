@@ -28,8 +28,8 @@ class AniSteamApi {
     int page = 1,
   }) =>
       _parseFeed(
-        '/api/latest',
-        query: {'source': source, 'page': '$page'},
+        source == 'hianime' || source == 'animesalt' ? '/api/$source/latest' : '/api/latest',
+        query: {if (source != 'hianime' && source != 'animesalt') 'source': 'all', 'page': '$page'},
         page: page,
         fallbackProvider: AnimeProvider.fromId(source),
       );
@@ -40,9 +40,9 @@ class AniSteamApi {
     int page = 1,
   }) =>
       _parseFeed(
-        '/api/top',
+        source == 'hianime' || source == 'animesalt' ? '/api/$source/top' : '/api/top',
         query: {
-          'source': source,
+          if (source != 'hianime' && source != 'animesalt') 'source': 'all',
           if (q != null && q.trim().isNotEmpty) 'q': q.trim(),
           'page': '$page',
         },
@@ -56,9 +56,9 @@ class AniSteamApi {
     int page = 1,
   }) =>
       _parseFeed(
-        '/api/catalogue',
+        source == 'hianime' || source == 'animesalt' ? '/api/$source/catalogue' : '/api/catalogue',
         query: {
-          'source': source,
+          if (source != 'hianime' && source != 'animesalt') 'source': 'all',
           if (q != null && q.trim().isNotEmpty) 'q': q.trim(),
           'page': '$page',
         },
