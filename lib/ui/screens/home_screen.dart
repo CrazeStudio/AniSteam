@@ -23,8 +23,8 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _homeSectionEyebrow extends StatelessWidget {
-  const _homeSectionEyebrow({
+class _HomeSectionEyebrow extends StatelessWidget {
+  const _HomeSectionEyebrow({
     required this.label,
     required this.title,
     required this.subtitle,
@@ -218,7 +218,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ],
           ),
           if (heroPool.isNotEmpty) ...[
-            const SliverToBoxAdapter(child: _homeSectionEyebrow(label: 'FEATURED', title: 'Spotlight', subtitle: 'Stories worth your time')),
+            const SliverToBoxAdapter(child: _HomeSectionEyebrow(label: 'FEATURED', title: 'Spotlight', subtitle: 'Stories worth your time')),
             SliverToBoxAdapter(child: _heroShowcase(heroPool)),
           ],
           if (history.isNotEmpty) ...[
@@ -286,7 +286,7 @@ class _HomeScreenState extends State<HomeScreen> {
       child: Column(
         children: [
           SizedBox(
-            height: (MediaQuery.sizeOf(context).width * 0.92).clamp(300.0, 390.0),
+            height: (MediaQuery.sizeOf(context).width * 0.92).clamp(300.0, 390.0).toDouble(),
             child: PageView.builder(
               controller: _heroController,
               itemCount: items.length,
