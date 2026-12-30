@@ -293,6 +293,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     oldController?.removeListener(_handleControllerTick);
     _progressTimer?.cancel();
     await oldController?.dispose();
+    if (!mounted || episodeGeneration != _episodeGeneration) return;
 
     final controller = VideoPlayerController.networkUrl(
       Uri.parse(source.url),
