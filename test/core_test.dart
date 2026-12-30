@@ -36,6 +36,14 @@ void main() {
       expect(ProviderPlaybackResolver.isAbyssHost('https://example.com/'), isFalse);
     });
 
+    test('captures only public HTTP(S) media resource URLs', () {
+      expect(ProviderPlaybackResolver.isCapturableProviderMediaUrl('https://cdn.example/master.m3u8?token=abc'), isTrue);
+      expect(ProviderPlaybackResolver.isCapturableProviderMediaUrl('https://cdn.example/video.mp4'), isTrue);
+      expect(ProviderPlaybackResolver.isCapturableProviderMediaUrl('https://cdn.example/manifest.mpd'), isTrue);
+      expect(ProviderPlaybackResolver.isCapturableProviderMediaUrl('blob:https://player.example/video'), isFalse);
+      expect(ProviderPlaybackResolver.isCapturableProviderMediaUrl('https://player.example/watch'), isFalse);
+    });
+
     test('Ravok extraction loads the page, forwards cookies, and resolves HLS', () async {
       var pageLoaded = false;
       var apiCalled = false;
