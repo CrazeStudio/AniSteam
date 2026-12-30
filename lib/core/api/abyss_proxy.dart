@@ -408,7 +408,13 @@ class AbyssProxy {
       }
 
       final primaryDomain = domains.first.toString().trim().toLowerCase();
-      if (!RegExp(r'^[a-z0-9.-]+
+      if (!RegExp(r'^[a-z0-9.-]+$').hasMatch(primaryDomain) ||
+          primaryDomain.startsWith('.') ||
+          primaryDomain.endsWith('.') ||
+          primaryDomain.contains('..')) return const [];
+      final dotIndex = primaryDomain.indexOf('.');
+      if (dotIndex < 1) return const [];
+      final domainSuffix = primaryDomain.substring(dotIndex + 1);
 
       final qualities = <AbyssQuality>[];
       for (final rawSource in sources) {
@@ -427,7 +433,7 @@ class AbyssProxy {
         if (cdnHost.contains('..')) continue;
 
         final baseUrl = 'https://$cdnHost';
-        final label = _qualityLabel(entry, resId, size);
+        final label = _qualityLabel(entry, resIdNumber.toString(), size);
         if (label.trim().isEmpty) continue;
         qualities.add(
           AbyssQuality(
@@ -435,74 +441,6 @@ class AbyssProxy {
             size: size,
             md5Id: mp4Md5Id,
             resId: resIdNumber.toString(),
-            baseUrl: baseUrl,
-          ),
-        );
-      }
-
-      if (qualities.isEmpty) return const [];
-      qualities.sort((a, b) => b.size.compareTo(a.size));
-
-      _qualitiesByVideoId[videoId] = qualities;
-      final server = await _ensureServer();
-      final host = server.address.address;
-      final port = server.port;
-
-      return List<PlaybackSource>.generate(
-        qualities.length,
-        (index) {
-          final q = qualities[index];
-          return PlaybackSource(
-            url: 'http://$host:$port/abyss/$videoId/$index.mp4',
-            format: StreamFormat.mp4,
-            provider: 'Abyss',
-            quality: q.label,
-            isEmbed: false,
-          );
-        },
-        growable: false,
-      );
-    } catch (_) {
-      return const [];
-    } finally {
-      if (shouldClose) httpClient.close();
-    }
-  }
-}
-).hasMatch(primaryDomain) || primaryDomain.startsWith('.') || primaryDomain.endsWith('.') || primaryDomain.contains('..')) return const [];
-      final dotIndex = primaryDomain.indexOf('.');
-      if (dotIndex < 1) return const [];
-      final domainSuffix = primaryDomain.substring(dotIndex + 1);
-
-      final qualities = <AbyssQuality>[];
-      for (final rawSource in sources) {
-        if (rawSource is! Map) continue;
-        final entry = Map<String, dynamic>.from(rawSource);
-        final sub = (entry['sub'] ?? '').toString().trim();
-        final resId = (entry['res_id'] ?? entry['resId'] ?? entry['id'] ?? '').toString().trim();
-        final sizeRaw = entry['size'];
-        final size = sizeRaw is num ? sizeRaw.toInt() : int.tryParse('$sizeRaw') ?? 0;
-        final resIdInt = int.tryParse(resId);
-        if (sub.isEmpty ||
-            !_validSub.hasMatch(sub) ||
-            resId.isEmpty ||
-            (resIdInt != null && resIdInt < 0) ||
-            size <= 0) {
-          continue;
-        }
-
-        final cdnHost = '$sub.$domainSuffix';
-        if (cdnHost.contains('..')) continue;
-
-        final baseUrl = 'https://$cdnHost';
-        final label = _qualityLabel(entry, resId, size);
-        if (label.trim().isEmpty) continue;
-        qualities.add(
-          AbyssQuality(
-            label: label,
-            size: size,
-            md5Id: mp4Md5Id,
-            resId: resId,
             baseUrl: baseUrl,
           ),
         );
