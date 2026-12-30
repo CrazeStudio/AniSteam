@@ -1,7 +1,7 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import '../../core/models/anime_models.dart';
 import '../theme/app_theme.dart';
+import 'anime_cover.dart';
 
 class AnimeCard extends StatefulWidget {
   const AnimeCard({
@@ -36,16 +36,7 @@ class _AnimeCardState extends State<AnimeCard> {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          if (item.posterUrl.isNotEmpty)
-            CachedNetworkImage(
-              imageUrl: item.posterUrl,
-              fit: BoxFit.cover,
-              memCacheWidth: 420,
-              placeholder: (_, __) => Container(color: AppTheme.surfaceHigh),
-              errorWidget: (_, __, ___) => _fallbackPoster(),
-            )
-          else
-            _fallbackPoster(),
+          AnimeCover(title: item.title, fallbackUrl: item.posterUrl),
           const Positioned.fill(
             child: DecoratedBox(
               decoration: BoxDecoration(
@@ -191,10 +182,4 @@ class _AnimeCardState extends State<AnimeCard> {
       ),
     );
   }
-
-  Widget _fallbackPoster() => Container(
-        color: AppTheme.surfaceHigh,
-        alignment: Alignment.center,
-        child: const Icon(Icons.movie_filter_rounded, color: AppTheme.textSecondary, size: 34),
-      );
 }
