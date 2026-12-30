@@ -55,166 +55,176 @@ class PlayerControls extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<VideoPlayerValue>(
-      valueListenable: controller,
-      builder: (context, value, _) {
-        final durationMs = value.duration.inMilliseconds;
-        final positionMs = value.position.inMilliseconds
-            .clamp(0, durationMs > 0 ? durationMs : 1);
-        final progress = durationMs > 0 ? positionMs / durationMs : 0.0;
-        final speed = playbackSpeed == playbackSpeed.roundToDouble()
-            ? '${playbackSpeed.toInt()}×'
-            : '${playbackSpeed}×';
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // The portrait player is only 16:9 of the phone width. The full
+        // landscape HUD cannot fit there; it used to overflow and cover the
+        // picture. Use a compact three-row HUD in that constrained stage.
+        final compact = constraints.maxHeight < 280;
+        return ValueListenableBuilder<VideoPlayerValue>(
+          valueListenable: controller,
+          builder: (context, value, _) {
+            final durationMs = value.duration.inMilliseconds;
+            final positionMs = value.position.inMilliseconds
+                .clamp(0, durationMs > 0 ? durationMs : 1);
+            final progress = durationMs > 0 ? positionMs / durationMs : 0.0;
+            final speed = playbackSpeed == playbackSpeed.roundToDouble()
+                ? '${playbackSpeed.toInt()}×'
+                : '${playbackSpeed}×';
 
-        return IgnorePointer(
-          ignoring: false,
-          child: DecoratedBox(
-            decoration: const BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                stops: [0, .22, .62, 1],
-                colors: [
-                  Color(0xE8000000),
-                  Color(0x44000000),
-                  Color(0x22000000),
-                  Color(0xF0000000),
-                ],
-              ),
-            ),
-            child: SafeArea(
-              top: isFullscreen,
-              bottom: isFullscreen,
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(
-                  isFullscreen ? 18 : 10,
-                  6,
-                  isFullscreen ? 18 : 10,
-                  isFullscreen ? 18 : 8,
+            return IgnorePointer(
+              ignoring: false,
+              child: DecoratedBox(
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    stops: [0, .22, .62, 1],
+                    colors: [
+                      Color(0xE8000000),
+                      Color(0x44000000),
+                      Color(0x22000000),
+                      Color(0xF0000000),
+                    ],
+                  ),
                 ),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    _buildTopBar(context),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
+                child: SafeArea(
+                  top: isFullscreen,
+                  bottom: isFullscreen,
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      compact ? 7 : (isFullscreen ? 18 : 10),
+                      compact ? 2 : 6,
+                      compact ? 7 : (isFullscreen ? 18 : 10),
+                      compact ? 2 : (isFullscreen ? 18 : 8),
+                    ),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        _RoundControl(
-                          icon: Icons.replay_10_rounded,
-                          size: isFullscreen ? 48 : 40,
-                          iconSize: isFullscreen ? 27 : 22,
-                          onTap: () => onSeekRelative(Duration(seconds: -skipSeconds)),
-                          tooltip: 'Rewind $skipSeconds seconds',
-                        ),
-                        SizedBox(width: isFullscreen ? 24 : 16),
-                        Material(
-                          color: AppTheme.primary,
-                          shape: const CircleBorder(),
-                          elevation: 12,
-                          shadowColor: AppTheme.primary.withValues(alpha: .35),
-                          child: InkWell(
-                            onTap: onTogglePlay,
-                            customBorder: const CircleBorder(),
-                            child: SizedBox(
-                              width: isFullscreen ? 76 : 54,
-                              height: isFullscreen ? 76 : 54,
-                              child: Icon(
-                                value.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                                color: Colors.white,
-                                size: isFullscreen ? 42 : 30,
+                        _buildTopBar(context, compact: compact),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            _RoundControl(
+                              icon: Icons.replay_10_rounded,
+                              size: compact ? 30 : (isFullscreen ? 48 : 40),
+                              iconSize: compact ? 17 : (isFullscreen ? 27 : 22),
+                              onTap: () => onSeekRelative(Duration(seconds: -skipSeconds)),
+                              tooltip: 'Rewind $skipSeconds seconds',
+                            ),
+                            SizedBox(width: compact ? 9 : (isFullscreen ? 24 : 16)),
+                            Material(
+                              color: AppTheme.primary,
+                              shape: const CircleBorder(),
+                              elevation: compact ? 4 : 12,
+                              shadowColor: AppTheme.primary.withValues(alpha: .35),
+                              child: InkWell(
+                                onTap: onTogglePlay,
+                                customBorder: const CircleBorder(),
+                                child: SizedBox(
+                                  width: compact ? 44 : (isFullscreen ? 76 : 54),
+                                  height: compact ? 44 : (isFullscreen ? 76 : 54),
+                                  child: Icon(
+                                    value.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                                    color: Colors.white,
+                                    size: compact ? 26 : (isFullscreen ? 42 : 30),
+                                  ),
+                                ),
                               ),
                             ),
+                            SizedBox(width: compact ? 9 : (isFullscreen ? 24 : 16)),
+                            _RoundControl(
+                              icon: Icons.forward_10_rounded,
+                              size: compact ? 30 : (isFullscreen ? 48 : 40),
+                              iconSize: compact ? 17 : (isFullscreen ? 27 : 22),
+                              onTap: () => onSeekRelative(Duration(seconds: skipSeconds)),
+                              tooltip: 'Forward $skipSeconds seconds',
+                            ),
+                          ],
+                        ),
+                        _buildTimeline(value, progress, compact: compact),
+                        if (!compact) ...[
+                          const SizedBox(height: 3),
+                          SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            physics: const BouncingScrollPhysics(),
+                            child: Row(
+                              children: [
+                                _ActionChip(
+                                  icon: Icons.playlist_play_rounded,
+                                  label: 'Episodes',
+                                  onTap: onOpenEpisodesSheet ?? onOpenSideSheet,
+                                ),
+                                _ActionChip(
+                                  icon: Icons.dns_rounded,
+                                  label: serverLabel?.isNotEmpty == true ? serverLabel! : 'Servers',
+                                  onTap: onOpenServersSheet ?? onOpenSideSheet,
+                                ),
+                                _ActionChip(
+                                  icon: Icons.high_quality_rounded,
+                                  label: qualityLabel,
+                                  active: qualityLabel.toLowerCase() != 'auto',
+                                  onTap: onOpenQuality ?? onOpenSideSheet,
+                                ),
+                                if (onCycleSpeed != null)
+                                  _ActionChip(
+                                    icon: Icons.speed_rounded,
+                                    label: speed,
+                                    active: playbackSpeed != 1,
+                                    onTap: onCycleSpeed!,
+                                  ),
+                                if (onCycleFit != null)
+                                  _ActionChip(
+                                    icon: Icons.aspect_ratio_rounded,
+                                    label: fitLabel,
+                                    onTap: onCycleFit!,
+                                  ),
+                                if (onLockControls != null)
+                                  _ActionChip(
+                                    icon: Icons.lock_outline_rounded,
+                                    label: 'Lock',
+                                    onTap: onLockControls!,
+                                  ),
+                                _ActionChip(
+                                  icon: isFullscreen
+                                      ? Icons.fullscreen_exit_rounded
+                                      : Icons.fullscreen_rounded,
+                                  label: isFullscreen ? 'Exit' : 'Expand',
+                                  onTap: onToggleFullscreen,
+                                ),
+                                if (hasNextEpisode)
+                                  _ActionChip(
+                                    icon: Icons.skip_next_rounded,
+                                    label: 'Next',
+                                    onTap: onNextEpisode,
+                                  ),
+                              ],
+                            ),
                           ),
-                        ),
-                        SizedBox(width: isFullscreen ? 24 : 16),
-                        _RoundControl(
-                          icon: Icons.forward_10_rounded,
-                          size: isFullscreen ? 48 : 40,
-                          iconSize: isFullscreen ? 27 : 22,
-                          onTap: () => onSeekRelative(Duration(seconds: skipSeconds)),
-                          tooltip: 'Forward $skipSeconds seconds',
-                        ),
+                        ],
                       ],
                     ),
-                    _buildTimeline(value, progress),
-                    SizedBox(height: isFullscreen ? 8 : 3),
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      physics: const BouncingScrollPhysics(),
-                      child: Row(
-                        children: [
-                          _ActionChip(
-                            icon: Icons.playlist_play_rounded,
-                            label: 'Episodes',
-                            onTap: onOpenEpisodesSheet ?? onOpenSideSheet,
-                          ),
-                          _ActionChip(
-                            icon: Icons.dns_rounded,
-                            label: serverLabel?.isNotEmpty == true ? serverLabel! : 'Servers',
-                            onTap: onOpenServersSheet ?? onOpenSideSheet,
-                          ),
-                          _ActionChip(
-                            icon: Icons.high_quality_rounded,
-                            label: qualityLabel,
-                            active: qualityLabel.toLowerCase() != 'auto',
-                            onTap: onOpenQuality ?? onOpenSideSheet,
-                          ),
-                          if (onCycleSpeed != null)
-                            _ActionChip(
-                              icon: Icons.speed_rounded,
-                              label: speed,
-                              active: playbackSpeed != 1,
-                              onTap: onCycleSpeed!,
-                            ),
-                          if (onCycleFit != null)
-                            _ActionChip(
-                              icon: Icons.aspect_ratio_rounded,
-                              label: fitLabel,
-                              onTap: onCycleFit!,
-                            ),
-                          if (onLockControls != null)
-                            _ActionChip(
-                              icon: Icons.lock_outline_rounded,
-                              label: 'Lock',
-                              onTap: onLockControls!,
-                            ),
-                          _ActionChip(
-                            icon: isFullscreen
-                                ? Icons.fullscreen_exit_rounded
-                                : Icons.fullscreen_rounded,
-                            label: isFullscreen ? 'Exit' : 'Expand',
-                            onTap: onToggleFullscreen,
-                          ),
-                          if (hasNextEpisode)
-                            _ActionChip(
-                              icon: Icons.skip_next_rounded,
-                              label: 'Next',
-                              onTap: onNextEpisode,
-                            ),
-                        ],
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ),
-            ),
-          ),
+            );
+          },
         );
       },
     );
   }
 
-  Widget _buildTopBar(BuildContext context) {
+  Widget _buildTopBar(BuildContext context, {bool compact = false}) {
     return Row(
       children: [
         _RoundControl(
           icon: Icons.arrow_back_rounded,
-          size: 42,
-          iconSize: 22,
+          size: compact ? 30 : 42,
+          iconSize: compact ? 17 : 22,
           onTap: onBack,
           tooltip: 'Back',
         ),
-        const SizedBox(width: 8),
+        SizedBox(width: compact ? 5 : 8),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -230,7 +240,7 @@ class PlayerControls extends StatelessWidget {
                   letterSpacing: -.2,
                 ),
               ),
-              const SizedBox(height: 3),
+              SizedBox(height: compact ? 0 : 3),
               Text(
                 subtitle,
                 maxLines: 1,
@@ -244,25 +254,44 @@ class PlayerControls extends StatelessWidget {
             ],
           ),
         ),
+        IconButton(
+          tooltip: 'Player options',
+          visualDensity: VisualDensity.compact,
+          padding: EdgeInsets.zero,
+          constraints: BoxConstraints.tightFor(
+            width: compact ? 28 : 38,
+            height: compact ? 28 : 38,
+          ),
+          onPressed: onOpenSideSheet,
+          icon: Icon(
+            Icons.more_horiz_rounded,
+            color: Colors.white,
+            size: compact ? 19 : 23,
+          ),
+        ),
       ],
     );
   }
 
-  Widget _buildTimeline(VideoPlayerValue value, double progress) {
+  Widget _buildTimeline(
+    VideoPlayerValue value,
+    double progress, {
+    bool compact = false,
+  }) {
     final buffered = _maxBufferedMs(value);
     final durationMs = value.duration.inMilliseconds;
     return Column(
       children: [
         SliderTheme(
           data: SliderThemeData(
-            trackHeight: 3,
+            trackHeight: compact ? 2 : 3,
             activeTrackColor: AppTheme.primary,
             inactiveTrackColor: Colors.white.withValues(alpha: .22),
             secondaryActiveTrackColor: Colors.white.withValues(alpha: .42),
             thumbColor: Colors.white,
             overlayColor: AppTheme.primary.withValues(alpha: .18),
-            thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5.5),
-            overlayShape: const RoundSliderOverlayShape(overlayRadius: 13),
+            thumbShape: RoundSliderThumbShape(enabledThumbRadius: compact ? 3 : 5.5),
+            overlayShape: RoundSliderOverlayShape(overlayRadius: compact ? 8 : 13),
           ),
           child: Slider(
             value: progress.clamp(0.0, 1.0),
@@ -277,14 +306,14 @@ class PlayerControls extends StatelessWidget {
           ),
         ),
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 3),
+          padding: EdgeInsets.symmetric(horizontal: compact ? 2 : 3),
           child: Row(
             children: [
               Text(
                 _formatTime(value.position),
                 style: const TextStyle(
                   color: Colors.white,
-                  fontSize: 11,
+                  fontSize: compact ? 8 : 11,
                   fontWeight: FontWeight.w700,
                   fontFeatures: [FontFeature.tabularFigures()],
                 ),
@@ -294,7 +323,7 @@ class PlayerControls extends StatelessWidget {
                 '-${_formatTime(value.duration - value.position)}',
                 style: const TextStyle(
                   color: Color(0xFFB6B8C4),
-                  fontSize: 11,
+                  fontSize: compact ? 8 : 11,
                   fontFeatures: [FontFeature.tabularFigures()],
                 ),
               ),
