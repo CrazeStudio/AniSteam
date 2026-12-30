@@ -29,6 +29,9 @@ class _EmbedPlayerScreenState extends State<EmbedPlayerScreen> {
   double _progress = 0;
   bool _isFullscreen = false;
   bool _showTopBar = true;
+  bool _blockRedirects = true;
+  int _blockedCount = 0;
+  Set<String> _allowedHosts = {};
 
   @override
   void initState() {
@@ -38,6 +41,8 @@ class _EmbedPlayerScreenState extends State<EmbedPlayerScreen> {
     } else {
       _currentIndex = widget.initialIndex.clamp(0, widget.providers.length - 1);
     }
+
+    _rebuildAllowedHosts();
 
     _controller = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
@@ -58,6 +63,9 @@ class _EmbedPlayerScreenState extends State<EmbedPlayerScreen> {
             });
           },
           onPageFinished: (_) {
+            _controller.runJavaScript(
+              'try { window.open = function() { return null; }; } catch (_) {}',
+            );
             if (!mounted) return;
             setState(() {
               _isLoading = false;
@@ -65,11 +73,22 @@ class _EmbedPlayerScreenState extends State<EmbedPlayerScreen> {
             });
           },
           onNavigationRequest: (request) {
-            final url = request.url.trim().toLowerCase();
-            if (url.isEmpty || url == 'about:blank') {
+            final rawUrl = request.url.trim();
+            final lower = rawUrl.toLowerCase();
+            if (lower.isEmpty || lower == 'about:blank') {
               return NavigationDecision.prevent;
             }
-            if (!url.startsWith('http://') && !url.startsWith('https://')) {
+            if (!lower.startsWith('http://') && !lower.startsWith('https://')) {
+              return NavigationDecision.prevent;
+            }
+            if (_blockRedirects && !_isAllowedNavigation(rawUrl)) {
+              if (mounted) {
+                setState(() {
+                  _blockedCount++;
+                });
+              } else {
+                _blockedCount++;
+              }
               return NavigationDecision.prevent;
             }
             return NavigationDecision.navigate;
@@ -78,6 +97,40 @@ class _EmbedPlayerScreenState extends State<EmbedPlayerScreen> {
       );
 
     _loadCurrentProvider();
+  }
+
+  void _rebuildAllowedHosts() {
+    final hosts = <String>{};
+    for (final provider in widget.providers) {
+      for (final raw in [provider.bestEmbedUrl, provider.embedUrl]) {
+        final uri = Uri.tryParse(raw.trim());
+        final host = uri?.host.toLowerCase() ?? '';
+        if (host.isEmpty) continue;
+        hosts.add(host);
+        final parts = host.split('.');
+        if (parts.length >= 2) {
+          hosts.add(parts.sublist(parts.length - 2).join('.'));
+        }
+      }
+    }
+    _allowedHosts = hosts;
+  }
+
+  bool _isAllowedNavigation(String rawUrl) {
+    final uri = Uri.tryParse(rawUrl.trim());
+    if (uri == null) return false;
+    final path = uri.path.toLowerCase();
+    if (path.endsWith('.m3u8') || path.endsWith('.mp4')) {
+      return true;
+    }
+    final host = uri.host.toLowerCase();
+    if (host.isEmpty) return false;
+    for (final allowed in _allowedHosts) {
+      if (host == allowed || host.endsWith('.$allowed')) {
+        return true;
+      }
+    }
+    return false;
   }
 
   MoviePlayerCandidate? get _activeProvider {
@@ -105,6 +158,7 @@ class _EmbedPlayerScreenState extends State<EmbedPlayerScreen> {
     }
     setState(() {
       _currentIndex = index;
+      _rebuildAllowedHosts();
     });
     _loadCurrentProvider();
   }
@@ -192,6 +246,62 @@ class _EmbedPlayerScreenState extends State<EmbedPlayerScreen> {
                               ),
                             ),
                         ],
+                      ),
+                    ),
+                    Tooltip(
+                      message: _blockRedirects
+                          ? 'Redirect blocker ON ($_blockedCount blocked) — tap to disable'
+                          : 'Redirect blocker OFF — tap to enable',
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(16),
+                        onTap: () => setState(() {
+                          _blockRedirects = !_blockRedirects;
+                        }),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 5,
+                          ),
+                          margin: const EdgeInsets.only(right: 6),
+                          decoration: BoxDecoration(
+                            color: _blockRedirects
+                                ? Colors.greenAccent.withValues(alpha: 0.16)
+                                : Colors.white10,
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(
+                              color: _blockRedirects
+                                  ? Colors.greenAccent.withValues(alpha: 0.5)
+                                  : Colors.white24,
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                _blockRedirects
+                                    ? Icons.shield_rounded
+                                    : Icons.shield_outlined,
+                                size: 14,
+                                color: _blockRedirects
+                                    ? Colors.greenAccent
+                                    : Colors.white60,
+                              ),
+                              if (_blockedCount > 0) ...[
+                                const SizedBox(width: 4),
+                                Text(
+                                  '$_blockedCount',
+                                  style: TextStyle(
+                                    color: _blockRedirects
+                                        ? Colors.greenAccent
+                                        : Colors.white60,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
                       ),
                     ),
                     if (widget.providers.length > 1)
