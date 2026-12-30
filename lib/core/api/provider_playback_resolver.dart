@@ -51,6 +51,15 @@ class ProviderPlaybackResolver {
 
   static bool isDirectMedia(String url) => detectFormat(url) != StreamFormat.unknown;
 
+  static bool isCapturableProviderMediaUrl(String rawUrl) {
+    final uri = Uri.tryParse(rawUrl.trim());
+    if (uri == null) return false;
+    final scheme = uri.scheme.toLowerCase();
+    if ((scheme != 'https' && scheme != 'http') || uri.host.isEmpty) return false;
+    final path = uri.path.toLowerCase();
+    return const ['.m3u8', '.mpd', '.mp4', '.m4v', '.webm'].any(path.endsWith);
+  }
+
   /// Resolves a player/embed URL into a playback-ready [PlaybackSource].
   static Future<PlaybackSource> resolveUrl(
     String rawUrl, {
