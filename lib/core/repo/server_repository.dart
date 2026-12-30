@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../api/anisteam_api.dart';
-import '../api/provider_playback_resolver.dart';
+import '../api/playback_quality_resolver.dart';
 import '../config/api_config.dart';
 import '../models/anime_models.dart';
 
@@ -89,7 +89,7 @@ class ServerRepository {
       final targetUrl = server.hasDirectEmbed
           ? server.embed!
           : await _api.fetchEmbedUrl(serverId: server.id);
-      final sources = await ProviderPlaybackResolver.resolveAllQualities(
+      final sources = await PlaybackQualityResolver.resolveAllQualities(
         targetUrl,
         serverHeaders: server.headers,
       );
