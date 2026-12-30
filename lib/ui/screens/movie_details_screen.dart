@@ -259,21 +259,6 @@ int _fallbackEpisodeExtra = 0;
       _extractingProvider = candidate.provider;
       _inlineNotice = null;
     });
-    if (_isRealMediaUrl(candidate.directMedia)) {
-      final directServer = ServerEntry(
-        id: '${candidate.provider}_direct',
-        name: candidate.provider,
-        type: 'sub',
-        embed: candidate.directMedia!,
-      );
-      setState(() => _extractingProvider = null);
-      await _launchPlayer(
-        candidate,
-        url: candidate.directMedia!,
-        serverEntry: directServer,
-      );
-      return;
-    }
     final onlineList = _candidates.where((c) => c.isOnline && c.bestEmbedUrl.isNotEmpty).toList();
     final providers = onlineList.isNotEmpty ? onlineList : _candidates.where((c) => c.bestEmbedUrl.isNotEmpty).toList();
     final idx = providers.indexWhere((c) => c.provider == candidate.provider && c.bestEmbedUrl == candidate.bestEmbedUrl);
@@ -293,11 +278,6 @@ int _fallbackEpisodeExtra = 0;
 
   MoviePlayerCandidate? _pickBestCandidate() {
     if (_candidates.isEmpty) return null;
-    final direct = _candidates
-        .where((c) => _isRealMediaUrl(c.directMedia))
-        .cast<MoviePlayerCandidate?>()
-        .firstOrNull;
-    if (direct != null) return direct;
     final online = _candidates
         .where((c) => c.isOnline)
         .cast<MoviePlayerCandidate?>()
