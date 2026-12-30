@@ -25,6 +25,9 @@ class ServerRepository {
   final Map<String, _ResolvedCacheEntry> _resolvedCache = {};
   final Map<String, Future<List<ServerEntry>>> _inFlightServers = {};
   final Map<String, Future<List<PlaybackSource>>> _inFlightResolve = {};
+  final Map<String, String> _embedUrlByServerId = {};
+
+  String? embedUrlForServer(String serverId) => _embedUrlByServerId[serverId];
 
   Future<List<ServerEntry>> getServers({
     required AnimeItem anime,
@@ -89,6 +92,7 @@ class ServerRepository {
       final targetUrl = server.hasDirectEmbed
           ? server.embed!
           : await _api.fetchEmbedUrl(serverId: server.id);
+      _embedUrlByServerId[server.id] = targetUrl;
       final sources = await PlaybackQualityResolver.resolveAllQualities(
         targetUrl,
         serverHeaders: server.headers,
@@ -135,6 +139,7 @@ class ServerRepository {
   Future<void> clearCache() async {
     _serverMemory.clear();
     _resolvedCache.clear();
+    _embedUrlByServerId.clear();
     final prefs = await SharedPreferences.getInstance();
     final keys = prefs.getKeys().where((k) => k.startsWith('server_cache_')).toList();
     for (final k in keys) {
