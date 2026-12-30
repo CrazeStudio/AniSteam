@@ -68,7 +68,10 @@ class ServerRepository {
       );
       await prefs.setInt('server_cache_${key}_time', DateTime.now().millisecondsSinceEpoch);
       return servers;
-    }).whenComplete(() => _inFlightServers.remove(key));
+    }).whenComplete(() {
+      // Must not return the removed future, or this request never completes.
+      _inFlightServers.remove(key);
+    });
 
     _inFlightServers[key] = future;
     return future;
@@ -92,7 +95,10 @@ class ServerRepository {
       );
       _resolvedCache[key] = _ResolvedCacheEntry(source, DateTime.now());
       return source;
-    }().whenComplete(() => _inFlightResolve.remove(key));
+    }().whenComplete(() {
+      // Must not return the removed future, or this request never completes.
+      _inFlightResolve.remove(key);
+    });
 
     _inFlightResolve[key] = future;
     return future;

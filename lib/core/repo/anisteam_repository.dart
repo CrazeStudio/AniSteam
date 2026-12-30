@@ -60,7 +60,8 @@ class AniSteamRepository {
     if (!forceRefresh && existing != null && existing.value is T) {
       if (existing.isFresh) return existing.value as T;
       if (existing.isUsable) {
-        _coalesce<T>(key, fetcher);
+        // Background refresh: keep showing the stale value if it fails.
+        _coalesce<T>(key, fetcher).then<void>((_) {}, onError: (_) {});
         return existing.value as T;
       }
     }
@@ -73,7 +74,11 @@ class AniSteamRepository {
     final future = fetcher().then((result) {
       _cache[key] = _CacheEntry<T>(result, DateTime.now());
       return result;
-    }).whenComplete(() => _inFlight.remove(key));
+    }).whenComplete(() {
+      // Block body on purpose: remove() returns this same future, and returning
+      // it from whenComplete would make the request wait on itself forever.
+      _inFlight.remove(key);
+    });
     _inFlight[key] = future;
     return future;
   }
