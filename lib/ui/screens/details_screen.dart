@@ -1,5 +1,6 @@
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter/material.dart'; import '../../core/api/jikan_service.dart';
+import 'package:flutter/material.dart';
+import '../../core/api/jikan_service.dart';
 import '../../core/config/api_config.dart';
 import '../../core/models/anime_models.dart';
 import '../../core/repo/anisteam_repository.dart';
@@ -23,7 +24,10 @@ class _DetailsScreenState extends State<DetailsScreen> {
   AnimeDetails? _details;
   bool _loading = true;
   bool _expandedSynopsis = false;
-  String? _error; final JikanService _jikan = JikanService(); JikanAnimeMeta? _jikanMeta; Map<int, JikanEpisodeMeta> _jikanEpisodes = const {};
+  String? _error;
+  final JikanService _jikan = JikanService();
+  JikanAnimeMeta? _jikanMeta;
+  Map<int, JikanEpisodeMeta> _jikanEpisodes = const {};
 
   @override
   void initState() {
@@ -36,7 +40,8 @@ class _DetailsScreenState extends State<DetailsScreen> {
     try {
       final details = await widget.repository.getDetails(item: widget.initialItem);
       if (!mounted) return;
-      setState(() { _details = details; _loading = false; }); _enrichWithJikan(details.anime.title.isNotEmpty ? details.anime.title : widget.initialItem.title);
+      setState(() { _details = details; _loading = false; });
+      _enrichWithJikan(details.anime.title.isNotEmpty ? details.anime.title : widget.initialItem.title);
       if (!widget.initialItem.isAnimeSalt && details.episodes.isNotEmpty) {
         widget.serverRepository.getServers(anime: details.anime, episode: details.episodes.first).ignore();
       }
@@ -45,7 +50,16 @@ class _DetailsScreenState extends State<DetailsScreen> {
       setState(() { _error = e.toString(); _loading = false; });
     }
   }
-  Future<void> _enrichWithJikan(String title) async { final meta = await _jikan.fetchAnimeMeta(title); if (!mounted || meta == null) return; setState(() => _jikanMeta = meta); final eps = await _jikan.fetchEpisodesMeta(meta.malId); if (!mounted || eps.isEmpty) return; setState(() => _jikanEpisodes = eps); }
+
+  Future<void> _enrichWithJikan(String title) async {
+    final meta = await _jikan.fetchAnimeMeta(title);
+    if (!mounted || meta == null) return;
+    setState(() => _jikanMeta = meta);
+    final eps = await _jikan.fetchEpisodesMeta(meta.malId);
+    if (!mounted || eps.isEmpty) return;
+    setState(() => _jikanEpisodes = eps);
+  }
+
   void _playEpisode(int index) {
     final details = _details;
     if (details == null || details.episodes.isEmpty) return;
@@ -65,7 +79,14 @@ class _DetailsScreenState extends State<DetailsScreen> {
     final anime = _details?.anime ?? widget.initialItem;
     final episodes = _details?.episodes ?? const <EpisodeItem>[];
     final progress = widget.library.progressFor(widget.initialItem.id);
-    final jikan = _jikanMeta; final heroPoster = (jikan?.posterUrl?.isNotEmpty == true) ? jikan!.posterUrl! : anime.posterUrl; final heroBanner = (jikan?.bannerUrl?.isNotEmpty == true) ? jikan!.bannerUrl! : ((anime.bannerUrl?.isNotEmpty == true) ? anime.bannerUrl! : heroPoster); final displayRating = (anime.rating?.isNotEmpty == true) ? anime.rating : (jikan?.score?.toStringAsFixed(1)); final displayYear = (anime.year?.isNotEmpty == true) ? anime.year : jikan?.year?.toString(); final displayStatus = (anime.status?.isNotEmpty == true) ? anime.status : jikan?.status; final displaySynopsis = (anime.synopsis?.isNotEmpty == true) ? anime.synopsis : jikan?.synopsis; final displayGenres = anime.genres.isNotEmpty ? anime.genres : (jikan?.genres ?? const <String>[]);
+    final jikan = _jikanMeta;
+    final heroPoster = (jikan?.posterUrl?.isNotEmpty == true) ? jikan!.posterUrl! : anime.posterUrl;
+    final heroBanner = (jikan?.bannerUrl?.isNotEmpty == true) ? jikan!.bannerUrl! : ((anime.bannerUrl?.isNotEmpty == true) ? anime.bannerUrl! : heroPoster);
+    final displayRating = (anime.rating?.isNotEmpty == true) ? anime.rating : (jikan?.score?.toStringAsFixed(1));
+    final displayYear = (anime.year?.isNotEmpty == true) ? anime.year : jikan?.year?.toString();
+    final displayStatus = (anime.status?.isNotEmpty == true) ? anime.status : jikan?.status;
+    final displaySynopsis = (anime.synopsis?.isNotEmpty == true) ? anime.synopsis : jikan?.synopsis;
+    final displayGenres = anime.genres.isNotEmpty ? anime.genres : (jikan?.genres ?? const <String>[]);
     return Scaffold(
       body: CustomScrollView(
         slivers: [
@@ -77,7 +98,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
               background: Stack(
                 fit: StackFit.expand,
                 children: [
-                  if ((heroBanner).isNotEmpty)
+                  if (heroBanner.isNotEmpty)
                     CachedNetworkImage(imageUrl: heroBanner, fit: BoxFit.cover, errorWidget: (_, __, ___) => Container(color: AppTheme.surfaceHigh))
                   else
                     Container(color: AppTheme.surfaceHigh),
@@ -142,10 +163,18 @@ class _DetailsScreenState extends State<DetailsScreen> {
                 children: [
                   Wrap(spacing: 8, runSpacing: 8, children: [
                     if (anime.type != null) _metaChip(anime.type!),
-                    if (anime.status != null) _metaChip(anime.status!),
-                    if (anime.year != null) _metaChip(anime.year!),
+                    if (displayStatus != null && displayStatus.isNotEmpty) _metaChip(displayStatus),
+                    if (displayYear != null && displayYear.isNotEmpty) _metaChip(displayYear),
                     _metaChip(anime.provider.label),
                   ]),
+                  if (displayGenres.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: displayGenres.map((g) => _metaChip(g)).toList(),
+                    ),
+                  ],
                   const SizedBox(height: 16),
                   SizedBox(
                     width: double.infinity,
@@ -199,14 +228,14 @@ class _DetailsScreenState extends State<DetailsScreen> {
                       );
                     },
                   ),
-                  if (anime.synopsis != null && anime.synopsis!.isNotEmpty) ...[
+                  if (displaySynopsis != null && displaySynopsis.isNotEmpty) ...[
                     const SizedBox(height: 18),
                     GestureDetector(
                       onTap: () => setState(() => _expandedSynopsis = !_expandedSynopsis),
                       child: Container(
                         padding: const EdgeInsets.all(14),
                         decoration: BoxDecoration(color: AppTheme.surface, borderRadius: BorderRadius.circular(16), border: Border.all(color: AppTheme.border, width: 0.7)),
-                        child: Text(anime.synopsis!, maxLines: _expandedSynopsis ? 40 : 4, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppTheme.textSecondary, height: 1.5, fontSize: 13.5)),
+                        child: Text(displaySynopsis, maxLines: _expandedSynopsis ? 40 : 4, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppTheme.textSecondary, height: 1.5, fontSize: 13.5)),
                       ),
                     ),
                   ],
@@ -226,26 +255,101 @@ class _DetailsScreenState extends State<DetailsScreen> {
                   else if (episodes.isEmpty)
                     const Text('No episodes listed yet.', style: TextStyle(color: AppTheme.textSecondary))
                   else
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
+                    Column(
                       children: List.generate(episodes.length, (i) {
                         final ep = episodes[i];
                         final isCurrent = progress?.episodeId == ep.id;
-                        return InkWell(
-                          onTap: () => _playEpisode(i),
-                          borderRadius: BorderRadius.circular(12),
-                          child: Container(
-                            width: 60,
-                            height: 46,
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(
-                              gradient: isCurrent ? AppTheme.primaryGradient : null,
-                              color: isCurrent ? null : AppTheme.surfaceHigh,
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(color: isCurrent ? Colors.transparent : AppTheme.border, width: 0.8),
+                        final jikanEp = _jikanEpisodes[ep.number];
+                        final thumbUrl = (jikanEp?.thumbnailUrl?.isNotEmpty == true)
+                            ? jikanEp!.thumbnailUrl!
+                            : heroBanner;
+                        final epTitle = (jikanEp?.title?.isNotEmpty == true)
+                            ? jikanEp!.title!
+                            : ep.displayTitle;
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: InkWell(
+                            onTap: () => _playEpisode(i),
+                            borderRadius: BorderRadius.circular(14),
+                            child: Container(
+                              padding: const EdgeInsets.all(8),
+                              decoration: BoxDecoration(
+                                color: isCurrent ? AppTheme.primary.withValues(alpha: 0.14) : AppTheme.surface,
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(color: isCurrent ? AppTheme.primary : AppTheme.border, width: isCurrent ? 1.1 : 0.7),
+                              ),
+                              child: Row(
+                                children: [
+                                  ClipRRect(
+                                    borderRadius: BorderRadius.circular(10),
+                                    child: SizedBox(
+                                      width: 128,
+                                      child: AspectRatio(
+                                        aspectRatio: 16 / 9,
+                                        child: thumbUrl.isNotEmpty
+                                            ? CachedNetworkImage(
+                                                imageUrl: thumbUrl,
+                                                fit: BoxFit.cover,
+                                                errorWidget: (_, __, ___) => (heroPoster.isNotEmpty && heroPoster != thumbUrl)
+                                                    ? CachedNetworkImage(
+                                                        imageUrl: heroPoster,
+                                                        fit: BoxFit.cover,
+                                                        errorWidget: (_, __, ___) => Container(color: AppTheme.surfaceHigh),
+                                                      )
+                                                    : Container(color: AppTheme.surfaceHigh),
+                                              )
+                                            : Container(color: AppTheme.surfaceHigh),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
+                                          children: [
+                                            Text(
+                                              'EP ${ep.number}',
+                                              style: TextStyle(
+                                                fontSize: 11.5,
+                                                fontWeight: FontWeight.w800,
+                                                color: isCurrent ? AppTheme.primary : AppTheme.textSecondary,
+                                              ),
+                                            ),
+                                            if (jikanEp?.isFiller == true) ...[
+                                              const SizedBox(width: 6),
+                                              _epBadge('FILLER', const Color(0xFFFFB74D)),
+                                            ],
+                                            if (jikanEp?.isRecap == true) ...[
+                                              const SizedBox(width: 6),
+                                              _epBadge('RECAP', AppTheme.textSecondary),
+                                            ],
+                                          ],
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          epTitle,
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontSize: 13.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: AppTheme.textPrimary,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Icon(
+                                    Icons.play_circle_fill_rounded,
+                                    color: isCurrent ? AppTheme.primary : AppTheme.textSecondary,
+                                    size: 28,
+                                  ),
+                                ],
+                              ),
                             ),
-                            child: Text('${ep.number}', style: const TextStyle(fontWeight: FontWeight.w800, color: AppTheme.textPrimary)),
                           ),
                         );
                       }),
@@ -258,6 +362,19 @@ class _DetailsScreenState extends State<DetailsScreen> {
       ),
     );
   }
+
+  Widget _epBadge(String label, Color color) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.16),
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(color: color.withValues(alpha: 0.45), width: 0.6),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: color, letterSpacing: 0.3),
+        ),
+      );
 
   Widget _metaChip(String label) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
