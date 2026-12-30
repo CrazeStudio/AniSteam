@@ -5,7 +5,6 @@ import '../../core/models/anime_models.dart';
 import '../../core/repo/library_store.dart';
 import '../../core/repo/server_repository.dart';
 import '../theme/app_theme.dart';
-import 'player_screen.dart';
 import 'embed_player_screen.dart';
 
 class MovieDetailsScreen extends StatefulWidget {
@@ -196,62 +195,6 @@ int _fallbackEpisodeExtra = 0;
         _loadingProviders = false;
       });
     }
-  }
-
-  Future<void> _launchPlayer(
-    MoviePlayerCandidate candidate, {
-    required String url,
-    required ServerEntry serverEntry,
-  }) async {
-    final item = _item;
-    final anime = AnimeItem(
-      id: 'movie_${item.mediaType}_${item.id}',
-      title: item.title,
-      posterUrl: item.posterUrl,
-      bannerUrl: item.backdropUrl,
-      type: item.isTv ? 'TV' : 'MOVIE',
-      rating: item.rating,
-      year: item.year,
-      synopsis: item.overview,
-      genres: _details?.genres ?? const [],
-    );
-    final selectedEp = _episodes
-        .where((e) => e.episodeNumber == _episode)
-        .cast<MovieEpisode?>()
-        .firstOrNull;
-    final episodeItem = EpisodeItem(
-      id: item.isTv
-          ? 'movie_${item.id}_s${_season}_e$_episode'
-          : 'movie_${item.id}',
-      number: item.isTv ? _episode : 1,
-      title: item.isTv
-          ? (selectedEp != null
-              ? 'S$_season E$_episode • ${selectedEp.name}'
-              : 'S$_season E$_episode')
-          : item.title,
-      url: url,
-    );
-    debugPrint('Launching PlayerScreen with server: ${serverEntry.name}');
-    await Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => PlayerScreen(
-          anime: anime,
-          episodes: [episodeItem],
-          initialIndex: 0,
-          serverRepository: widget.serverRepository,
-          library: widget.library, initialServers: [serverEntry],
-        ),
-      ),
-    );
-  }
-
-  bool _isRealMediaUrl(String? u) {
-    if (u == null || u.trim().isEmpty) return false;
-    final lower = u.toLowerCase();
-    return lower.contains('.m3u8') ||
-        lower.contains('.mp4') ||
-        lower.contains('.mpd') ||
-        lower.contains('.webm');
   }
 
   Future<void> _extractAndPlay(MoviePlayerCandidate candidate) async {
