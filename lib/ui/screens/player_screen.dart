@@ -70,6 +70,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   bool _embedLoading = false;
   String? _embedError;
   bool _captureClaimed = false;
+  String? _pendingEmbedFallbackUrl;
 
   String get _fitLabel => switch (_fitMode) {
         _VideoFitMode.fit => 'Fit',
@@ -133,6 +134,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       _embedError = null;
       _embedController = null;
       _captureClaimed = false;
+      _pendingEmbedFallbackUrl = null;
     });
     try {
       final servers = await widget.serverRepository.getServers(
@@ -185,15 +187,21 @@ class _PlayerScreenState extends State<PlayerScreen> {
       if (playable.isEmpty) {
         final embedSources = allSources.where((source) => source.isEmbed).toList(growable: false);
         if (embedSources.isNotEmpty && embedSources.first.url.isNotEmpty) {
-          _openEmbedFallback(embedSources.first.url);
-          return;
+          // Keep the embed as a last-resort fallback. Check all servers for a
+          // native stream before opening the first iframe-only provider.
+          _pendingEmbedFallbackUrl ??= embedSources.first.url;
         }
         final provider = allSources.isNotEmpty ? allSources.first.provider : server.name;
-        if (!_tryFallbackServer('Could not extract $provider; trying another server.')) {
-          setState(() {
-            _loading = false;
-            _error = 'No playable stream was returned by $provider.';
-          });
+        if (!_tryFallbackServer('No native stream from $provider; checking another server.')) {
+          final fallback = _pendingEmbedFallbackUrl;
+          if (fallback != null && fallback.isNotEmpty) {
+            _openEmbedFallback(fallback);
+          } else {
+            setState(() {
+              _loading = false;
+              _error = 'No native stream was returned by any available server.';
+            });
+          }
         }
         return;
       }
@@ -202,10 +210,15 @@ class _PlayerScreenState extends State<PlayerScreen> {
     } catch (e) {
       if (!mounted) return;
       if (!_tryFallbackServer(e.toString())) {
-        setState(() {
-          _loading = false;
-          _error = e.toString();
-        });
+        final fallback = _pendingEmbedFallbackUrl;
+        if (fallback != null && fallback.isNotEmpty) {
+          _openEmbedFallback(fallback);
+        } else {
+          setState(() {
+            _loading = false;
+            _error = e.toString();
+          });
+        }
       }
     }
   }
