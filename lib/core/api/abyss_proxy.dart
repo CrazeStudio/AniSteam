@@ -36,11 +36,13 @@ class AbyssProxy {
   static const int _maxCachedChunks = 8;
   static const String _abyssOrigin = 'https://abysscdn.com';
   static const String _defaultUserAgent =
-      'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36';
+      'Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36';
 
   static final RegExp _digitsOnly = RegExp(r'^\d+$');
   static final RegExp _validVideoId = RegExp(r'^[A-Za-z0-9_-]{3,128}$');
-  static final RegExp _datasRegex = RegExp(r'const\s+datas\s*=\s*"([^"]+)"');
+  static final RegExp _validSub = RegExp(r'^[A-Za-z0-9-]+$');
+  static final RegExp _datasRegex =
+      RegExp(r"""const\s+datas\s*=\s*["']([^"']+)["']""");
 
   static HttpServer? _server;
   static Future<HttpServer>? _starting;
@@ -119,6 +121,8 @@ class AbyssProxy {
         .replaceAll('&quot;', '"')
         .replaceAll('&#34;', '"')
         .replaceAll('&#39;', "'")
+        .replaceAll('&lt;', '<')
+        .replaceAll('&gt;', '>')
         .replaceAll('&amp;', '&');
   }
 
@@ -304,6 +308,10 @@ class AbyssProxy {
       return cached;
     }
 
+    final remainingBytes = quality.size - fragmentIndex * chunkSize;
+    if (remainingBytes <= 0) return null;
+    final expected = remainingBytes < chunkSize ? remainingBytes : chunkSize;
+
     final token = buildToken(quality, fragmentIndex);
     final url = Uri.parse('${quality.baseUrl}/sora/${quality.size}/$token');
     final resp = await _proxyClient
@@ -312,21 +320,24 @@ class AbyssProxy {
           headers: const {
             'User-Agent': _defaultUserAgent,
             'Referer': '$_abyssOrigin/',
-            'Origin': _abyssOrigin,
           },
         )
-        .timeout(const Duration(seconds: 20));
+        .timeout(const Duration(seconds: 35));
 
     if (resp.statusCode < 200 || resp.statusCode >= 300) {
       return null;
     }
 
-    final data = resp.bodyBytes;
-    _chunkCache[cacheKey] = data;
+    final downloaded = resp.bodyBytes;
+    if (downloaded.length != expected) {
+      return null;
+    }
+
+    _chunkCache[cacheKey] = downloaded;
     while (_chunkCache.length > _maxCachedChunks) {
       _chunkCache.remove(_chunkCache.keys.first);
     }
-    return data;
+    return downloaded;
   }
 
   /// Resolves an Abyss embed/page URL into local loopback MP4 [PlaybackSource]
@@ -353,7 +364,7 @@ class AbyssProxy {
               'Referer': pageUrl,
             },
           )
-          .timeout(const Duration(seconds: 12));
+          .timeout(const Duration(seconds: 15));
 
       if (resp.statusCode < 200 || resp.statusCode >= 300) {
         return const [];
@@ -363,10 +374,12 @@ class AbyssProxy {
       final match = _datasRegex.firstMatch(html);
       if (match == null) return const [];
 
-      final datasB64 = match.group(1);
-      if (datasB64 == null || datasB64.isEmpty) return const [];
+      final encoded = match.group(1);
+      if (encoded == null || encoded.isEmpty) return const [];
 
-      final envelopeJson = latin1.decode(base64Decode(datasB64));
+      final envelopeJson = latin1.decode(
+        base64Decode(encoded.replaceAll(RegExp(r'\s+'), '')),
+      );
       final envelope = jsonDecode(envelopeJson);
       if (envelope is! Map<String, dynamic>) return const [];
 
@@ -379,8 +392,9 @@ class AbyssProxy {
       final keyHex = md5Hex('$userId:$slug:$md5Id');
       final encryptedMedia = Uint8List.fromList(mediaStr.codeUnits);
       final decryptedBytes = aesCtrTransform(encryptedMedia, keyHex);
-      final mp4Json = utf8.decode(decryptedBytes);
-      final mp4 = jsonDecode(mp4Json);
+      final metadata = jsonDecode(utf8.decode(decryptedBytes));
+      if (metadata is! Map<String, dynamic>) return const [];
+      final mp4 = metadata['mp4'];
       if (mp4 is! Map<String, dynamic>) return const [];
 
       final domains = mp4['domains'];
@@ -403,10 +417,21 @@ class AbyssProxy {
         final resId = (entry['res_id'] ?? entry['resId'] ?? entry['id'] ?? '').toString().trim();
         final sizeRaw = entry['size'];
         final size = sizeRaw is num ? sizeRaw.toInt() : int.tryParse('$sizeRaw') ?? 0;
-        if (sub.isEmpty || resId.isEmpty || size <= 0) continue;
+        final resIdInt = int.tryParse(resId);
+        if (sub.isEmpty ||
+            !_validSub.hasMatch(sub) ||
+            resId.isEmpty ||
+            (resIdInt != null && resIdInt < 0) ||
+            size <= 0) {
+          continue;
+        }
 
-        final baseUrl = 'https://$sub.$domainSuffix';
+        final cdnHost = '$sub.$domainSuffix';
+        if (cdnHost.contains('..')) continue;
+
+        final baseUrl = 'https://$cdnHost';
         final label = _qualityLabel(entry, resId, size);
+        if (label.trim().isEmpty) continue;
         qualities.add(
           AbyssQuality(
             label: label,
