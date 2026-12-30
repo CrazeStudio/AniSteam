@@ -233,9 +233,9 @@ class PlayerControls extends StatelessWidget {
                 title,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
+                style: TextStyle(
                   color: Colors.white,
-                  fontSize: 14,
+                  fontSize: compact ? 11 : 14,
                   fontWeight: FontWeight.w800,
                   letterSpacing: -.2,
                 ),
@@ -245,9 +245,9 @@ class PlayerControls extends StatelessWidget {
                 subtitle,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
+                style: TextStyle(
                   color: Color(0xFFB6B8C4),
-                  fontSize: 11,
+                  fontSize: compact ? 8 : 11,
                   fontWeight: FontWeight.w500,
                 ),
               ),
@@ -311,7 +311,7 @@ class PlayerControls extends StatelessWidget {
             children: [
               Text(
                 _formatTime(value.position),
-                style: const TextStyle(
+                style: TextStyle(
                   color: Colors.white,
                   fontSize: compact ? 8 : 11,
                   fontWeight: FontWeight.w700,
@@ -321,7 +321,7 @@ class PlayerControls extends StatelessWidget {
               const Spacer(),
               Text(
                 '-${_formatTime(value.duration - value.position)}',
-                style: const TextStyle(
+                style: TextStyle(
                   color: Color(0xFFB6B8C4),
                   fontSize: compact ? 8 : 11,
                   fontFeatures: [FontFeature.tabularFigures()],
