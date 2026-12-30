@@ -142,6 +142,97 @@ class MovieItem {
   }
 }
 
+class MovieSeason {
+  const MovieSeason({
+    required this.seasonNumber,
+    required this.name,
+    required this.episodeCount,
+    this.posterUrl,
+    this.airDate,
+  });
+
+  final int seasonNumber;
+  final String name;
+  final int episodeCount;
+  final String? posterUrl;
+  final String? airDate;
+
+  factory MovieSeason.fromJson(Map<String, dynamic> json) {
+    final seasonNumber = MovieItem._parseInt(
+      json['season_number'] ?? json['seasonNumber'] ?? json['number'],
+    );
+    final rawName = (json['name'] ?? json['title'] ?? '').toString().trim();
+    final episodeCount = MovieItem._parseInt(
+      json['episode_count'] ?? json['episodeCount'],
+    );
+    final posterUrl = MovieItem._resolveOptionalImageUrl(
+      json['poster_url'] ?? json['posterUrl'] ?? json['poster_path'] ?? json['poster'],
+      tmdbPrefix: 'https://image.tmdb.org/t/p/w500',
+    );
+    final rawAirDate = (json['air_date'] ?? json['airDate'] ?? '').toString().trim();
+
+    return MovieSeason(
+      seasonNumber: seasonNumber,
+      name: rawName.isEmpty ? 'Season $seasonNumber' : rawName,
+      episodeCount: episodeCount,
+      posterUrl: posterUrl,
+      airDate: rawAirDate.isEmpty ? null : rawAirDate,
+    );
+  }
+}
+
+class MovieEpisode {
+  const MovieEpisode({
+    required this.episodeNumber,
+    required this.name,
+    this.overview,
+    this.stillUrl,
+    this.airDate,
+    this.runtimeMinutes,
+    this.rating,
+  });
+
+  final int episodeNumber;
+  final String name;
+  final String? overview;
+  final String? stillUrl;
+  final String? airDate;
+  final int? runtimeMinutes;
+  final String? rating;
+
+  factory MovieEpisode.fromJson(Map<String, dynamic> json) {
+    final episodeNumber = MovieItem._parseInt(
+      json['episode_number'] ?? json['episodeNumber'] ?? json['number'],
+    );
+    final rawName = (json['name'] ?? json['title'] ?? '').toString().trim();
+    final rawOverview = (json['overview'] ?? json['description'] ?? '').toString().trim();
+    final stillUrl = MovieItem._resolveOptionalImageUrl(
+      json['still_url'] ?? json['stillUrl'] ?? json['still_path'] ?? json['still'],
+      tmdbPrefix: 'https://image.tmdb.org/t/p/w500',
+    );
+    final rawAirDate = (json['air_date'] ?? json['airDate'] ?? '').toString().trim();
+
+    int? runtimeMinutes;
+    final rawRuntime = json['runtime'] ?? json['runtime_minutes'] ?? json['runtimeMinutes'];
+    if (rawRuntime is num && rawRuntime > 0) {
+      runtimeMinutes = rawRuntime.toInt();
+    } else if (rawRuntime is String) {
+      final parsed = int.tryParse(rawRuntime.trim());
+      if (parsed != null && parsed > 0) runtimeMinutes = parsed;
+    }
+
+    return MovieEpisode(
+      episodeNumber: episodeNumber,
+      name: rawName.isEmpty ? 'Episode $episodeNumber' : rawName,
+      overview: rawOverview.isEmpty ? null : rawOverview,
+      stillUrl: stillUrl,
+      airDate: rawAirDate.isEmpty ? null : rawAirDate,
+      runtimeMinutes: runtimeMinutes,
+      rating: MovieItem._extractRating(json),
+    );
+  }
+}
+
 class MovieDetails {
   const MovieDetails({
     required this.item,
@@ -153,6 +244,7 @@ class MovieDetails {
     this.similar = const [],
     this.recommendations = const [],
     this.seasonCount = 0,
+    this.seasons = const [],
   });
 
   final MovieItem item;
@@ -164,6 +256,7 @@ class MovieDetails {
   final List<MovieItem> similar;
   final List<MovieItem> recommendations;
   final int seasonCount;
+  final List<MovieSeason> seasons;
 
   factory MovieDetails.fromJson(
     Map<String, dynamic> json, {
@@ -230,14 +323,24 @@ class MovieDetails {
           .toList(growable: false);
     }
 
+    final seasons = <MovieSeason>[];
+    final rawSeasonList = data['seasons'] ?? json['seasons'];
+    if (rawSeasonList is List) {
+      for (final s in rawSeasonList) {
+        if (s is Map) {
+          seasons.add(MovieSeason.fromJson(Map<String, dynamic>.from(s)));
+        }
+      }
+    }
+
     int seasonCount = 0;
     final rawSeasons = data['number_of_seasons'] ?? data['seasonCount'];
     if (rawSeasons is num) {
       seasonCount = rawSeasons.toInt();
     } else if (rawSeasons is String) {
       seasonCount = int.tryParse(rawSeasons.trim()) ?? 0;
-    } else if (data['seasons'] is List) {
-      seasonCount = (data['seasons'] as List).length;
+    } else if (seasons.isNotEmpty) {
+      seasonCount = seasons.length;
     }
 
     return MovieDetails(
@@ -252,6 +355,7 @@ class MovieDetails {
         data['recommendations'] ?? json['recommendations'],
       ),
       seasonCount: seasonCount,
+      seasons: seasons,
     );
   }
 }
@@ -262,12 +366,25 @@ class MoviePlayerCandidate {
     required this.embedUrl,
     required this.status,
     required this.playbackConfirmed,
+    this.finalEmbedUrl,
+    this.directMedia,
+    this.httpStatus,
   });
 
   final String provider;
   final String embedUrl;
   final String status;
   final bool playbackConfirmed;
+  final String? finalEmbedUrl;
+  final String? directMedia;
+  final int? httpStatus;
+
+  bool get isOnline => status.toLowerCase() == 'online';
+  bool get hasDirectMedia => directMedia != null && directMedia!.isNotEmpty;
+  String get bestEmbedUrl =>
+      (finalEmbedUrl != null && finalEmbedUrl!.isNotEmpty)
+          ? finalEmbedUrl!
+          : embedUrl;
 
   factory MoviePlayerCandidate.fromJson(Map<String, dynamic> json) {
     final provider = (json['provider'] ?? json['name'] ?? 'Unknown')
@@ -281,11 +398,29 @@ class MoviePlayerCandidate {
     final playbackConfirmed = rawConfirmed == true ||
         rawConfirmed?.toString().toLowerCase() == 'true';
 
+    final rawFinalEmbed =
+        (json['final_embed_url'] ?? json['finalEmbedUrl'] ?? '')
+            .toString()
+            .trim();
+    final rawDirectMedia =
+        (json['direct_media'] ?? json['directMedia'] ?? '').toString().trim();
+
+    int? httpStatus;
+    final rawHttpStatus = json['http_status'] ?? json['httpStatus'];
+    if (rawHttpStatus is num) {
+      httpStatus = rawHttpStatus.toInt();
+    } else if (rawHttpStatus is String) {
+      httpStatus = int.tryParse(rawHttpStatus.trim());
+    }
+
     return MoviePlayerCandidate(
       provider: provider.isEmpty ? 'Unknown' : provider,
       embedUrl: embedUrl,
       status: status.isEmpty ? 'unknown' : status,
       playbackConfirmed: playbackConfirmed,
+      finalEmbedUrl: rawFinalEmbed.isEmpty ? null : rawFinalEmbed,
+      directMedia: rawDirectMedia.isEmpty ? null : rawDirectMedia,
+      httpStatus: httpStatus,
     );
   }
 }
@@ -440,17 +575,37 @@ class MissionMovieApi {
     return MovieDetails.fromJson(json, fallbackType: type);
   }
 
+  Future<List<MovieEpisode>> episodes({
+    required int id,
+    required int season,
+  }) async {
+    final json = await _getJson(
+      _buildUri('/api/episodes', {
+        'id': '$id',
+        'season': '$season',
+      }),
+    );
+    final raw = json['episodes'] ?? json['results'];
+    if (raw is! List) return const [];
+    return raw
+        .whereType<Map>()
+        .map((m) => MovieEpisode.fromJson(Map<String, dynamic>.from(m)))
+        .toList(growable: false);
+  }
+
   Future<List<MoviePlayerCandidate>> embedCandidates({
     required int id,
     required String type,
     int? season,
     int? episode,
+    bool verify = true,
   }) async {
     final query = <String, String>{
       'id': '$id',
       'type': type,
       if (season != null) 'season': '$season',
       if (episode != null) 'episode': '$episode',
+      if (verify) 'verify': '1',
     };
     final json = await _getJson(_buildUri('/api/embed', query));
     final raw = json['players'];
