@@ -4,8 +4,11 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
+import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 import '../../core/models/anime_models.dart';
+import '../../core/api/playback_quality_resolver.dart';
+import '../../core/api/provider_playback_resolver.dart';
 import '../../core/repo/library_store.dart';
 import '../../core/repo/server_repository.dart';
 import '../theme/app_theme.dart';
@@ -61,6 +64,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
   ServerEntry? _selectedServer;
   List<PlaybackSource> _sources = const [];
   PlaybackSource? _selectedSource;
+  InAppWebViewController? _embedController;
+  String? _embedUrl;
+  bool _showEmbedFallback = false;
+  bool _embedLoading = false;
+  String? _embedError;
+  bool _captureClaimed = false;
 
   String get _fitLabel => switch (_fitMode) {
         _VideoFitMode.fit => 'Fit',
@@ -118,6 +127,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
       _sources = const [];
       _selectedServer = null;
       _selectedSource = null;
+      _embedUrl = null;
+      _showEmbedFallback = false;
+      _embedLoading = false;
+      _embedError = null;
+      _embedController = null;
+      _captureClaimed = false;
     });
     try {
       final servers = await widget.serverRepository.getServers(
@@ -162,13 +177,16 @@ class _PlayerScreenState extends State<PlayerScreen> {
       if (!mounted) return;
       final playable = allSources.where((s) => !s.isEmbed).toList();
       if (playable.isEmpty) {
+        final embedSource = allSources.where((source) => source.isEmbed).firstOrNull;
+        if (embedSource != null && embedSource.url.isNotEmpty) {
+          _openEmbedFallback(embedSource.url);
+          return;
+        }
         final provider = allSources.isNotEmpty ? allSources.first.provider : server.name;
-        if (!_tryFallbackServer(
-            'Embedded $provider player is not directly playable natively; trying next server.')) {
+        if (!_tryFallbackServer('Could not extract $provider; trying another server.')) {
           setState(() {
             _loading = false;
-            _error =
-                'This server returned an embed page ($provider) without a direct stream.';
+            _error = 'No playable stream was returned by $provider.';
           });
         }
         return;
@@ -251,12 +269,115 @@ class _PlayerScreenState extends State<PlayerScreen> {
       setState(() => _loading = false);
     } catch (e) {
       if (!mounted) return;
+      final provider = source.provider.toLowerCase();
+      final fallbackUrl = _selectedServer == null
+          ? null
+          : widget.serverRepository.embedUrlForServer(_selectedServer!.id);
+      if ((provider == 'ravok' || provider == 'abyss') &&
+          fallbackUrl != null &&
+          fallbackUrl.isNotEmpty) {
+        _openEmbedFallback(fallbackUrl);
+        return;
+      }
       if (!_tryFallbackServer('Playback failed: $e')) {
         setState(() {
           _loading = false;
           _error = 'Playback failed: $e';
         });
       }
+    }
+  }
+
+  void _openEmbedFallback(String rawUrl) {
+    final uri = Uri.tryParse(rawUrl.trim());
+    if (uri == null ||
+        (uri.scheme != 'https' && uri.scheme != 'http') ||
+        uri.host.isEmpty) {
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _error = 'The selected provider returned an invalid player URL.';
+        });
+      }
+      return;
+    }
+    _controller?.pause();
+    setState(() {
+      _embedUrl = uri.toString();
+      _showEmbedFallback = true;
+      _embedLoading = true;
+      _embedError = null;
+      _embedController = null;
+      _captureClaimed = false;
+      _loading = false;
+      _error = null;
+      _statusText = 'Opening embedded player…';
+    });
+  }
+
+  Future<void> _captureProviderMedia(
+    String rawUrl,
+    Map<String, String> requestHeaders,
+  ) async {
+    if (!mounted || !_showEmbedFallback || _captureClaimed ||
+        !ProviderPlaybackResolver.isCapturableProviderMediaUrl(rawUrl)) {
+      return;
+    }
+    _captureClaimed = true;
+    try {
+      final pageUri = Uri.tryParse(_embedUrl ?? '');
+      final mediaUri = Uri.tryParse(rawUrl);
+      if (pageUri == null || mediaUri == null) {
+        _captureClaimed = false;
+        return;
+      }
+      String? header(String name) {
+        for (final entry in requestHeaders.entries) {
+          if (entry.key.toLowerCase() == name.toLowerCase()) return entry.value;
+        }
+        return null;
+      }
+
+      var cookie = header('Cookie');
+      if (cookie == null || cookie.isEmpty) {
+        final cookies = await CookieManager.instance().getCookies(
+          url: WebUri(mediaUri.toString()),
+        );
+        cookie = cookies.map((item) => '${item.name}=${item.value}').join('; ');
+      }
+      final headers = <String, String>{
+        'User-Agent': header('User-Agent') ??
+            'Mozilla/5.0 (Linux; Android 13; Pixel 7 Pro) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36',
+        'Accept': header('Accept') ??
+            'application/vnd.apple.mpegurl,application/x-mpegURL,application/dash+xml,video/*,*/*',
+        'Referer': pageUri.toString(),
+        'Origin': pageUri.origin,
+        if (cookie.isNotEmpty) 'Cookie': cookie,
+      };
+
+      final sources = await PlaybackQualityResolver.resolveAllQualities(
+        mediaUri.toString(),
+        serverHeaders: headers,
+      );
+      final playable = sources
+          .where((source) => !source.isEmbed && source.url.isNotEmpty)
+          .toList(growable: false);
+      if (!mounted) return;
+      if (playable.isEmpty) {
+        _captureClaimed = false;
+        return;
+      }
+
+      setState(() {
+        _sources = playable;
+        _showEmbedFallback = false;
+        _embedUrl = null;
+        _embedError = null;
+        _embedLoading = false;
+      });
+      await _playSource(playable.first, isQualitySwitch: false);
+    } catch (_) {
+      _captureClaimed = false;
     }
   }
 
@@ -456,6 +577,120 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 ? _buildVideoSurface(controller)
                 : const SizedBox.shrink(),
           ),
+
+          if (_showEmbedFallback && _embedUrl != null)
+            Positioned.fill(
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  InAppWebView(
+                    key: ValueKey(_embedUrl),
+                    initialUrlRequest: URLRequest(url: WebUri(_embedUrl!)),
+                    initialSettings: InAppWebViewSettings(
+                      javaScriptEnabled: true,
+                      domStorageEnabled: true,
+                      databaseEnabled: true,
+                      mediaPlaybackRequiresUserGesture: false,
+                      loadsImagesAutomatically: true,
+                      javaScriptCanOpenWindowsAutomatically: false,
+                      supportMultipleWindows: false,
+                      useWideViewPort: true,
+                      loadWithOverviewMode: true,
+                      allowFileAccess: false,
+                      allowContentAccess: true,
+                      mixedContentMode: MixedContentMode.MIXED_CONTENT_ALWAYS_ALLOW,
+                      thirdPartyCookiesEnabled: true,
+                      useShouldInterceptRequest: true,
+                      userAgent: 'Mozilla/5.0 (Linux; Android 13; Pixel 7 Pro) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36',
+                    ),
+                    onWebViewCreated: (controller) {
+                      _embedController = controller;
+                    },
+                    shouldInterceptRequest: (controller, request) async {
+                      if ((request.method ?? 'GET').toUpperCase() == 'GET') {
+                        unawaited(_captureProviderMedia(
+                          request.url.toString(),
+                          request.headers ?? const <String, String>{},
+                        ));
+                      }
+                      return null;
+                    },
+                    onLoadStart: (controller, url) {
+                      if (mounted) setState(() {
+                        _embedLoading = true;
+                        _embedError = null;
+                      });
+                    },
+                    onLoadStop: (controller, url) {
+                      if (mounted) setState(() => _embedLoading = false);
+                    },
+                    onReceivedError: (controller, request, error) {
+                      if (request.isForMainFrame == true && mounted) {
+                        setState(() {
+                          _embedLoading = false;
+                          _embedError = error.description;
+                        });
+                      }
+                    },
+                    onReceivedHttpError: (controller, request, response) {
+                      if (request.isForMainFrame == true &&
+                          response.statusCode != null &&
+                          response.statusCode! >= 400 &&
+                          mounted) {
+                        setState(() {
+                          _embedLoading = false;
+                          _embedError = 'Player server returned HTTP ${response.statusCode}.';
+                        });
+                      }
+                    },
+                  ),
+                  if (_embedLoading)
+                    const Align(
+                      alignment: Alignment.topCenter,
+                      child: LinearProgressIndicator(
+                        minHeight: 2,
+                        color: AppTheme.primary,
+                        backgroundColor: Colors.transparent,
+                      ),
+                    ),
+                  if (_embedError != null)
+                    Center(
+                      child: Container(
+                        margin: const EdgeInsets.all(24),
+                        padding: const EdgeInsets.all(18),
+                        decoration: BoxDecoration(
+                          color: AppTheme.bg.withValues(alpha: 0.94),
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(color: AppTheme.border),
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.web_asset_off_rounded, color: AppTheme.primarySoft, size: 32),
+                            const SizedBox(height: 10),
+                            const Text('Embedded player failed', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+                            const SizedBox(height: 6),
+                            Text(_embedError!, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                            const SizedBox(height: 10),
+                            OutlinedButton.icon(
+                              onPressed: () {
+                                setState(() {
+                                  _embedLoading = true;
+                                  _embedError = null;
+                                  _captureClaimed = false;
+                                });
+                                _embedController?.reload();
+                              },
+                              icon: const Icon(Icons.refresh_rounded),
+                              label: const Text('Reload player'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
 
           // Gesture layer (tap to toggle HUD, double-tap left/right to seek)
           if (!_isLocked)
