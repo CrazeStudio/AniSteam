@@ -572,7 +572,8 @@ class MissionMovieApi {
         'type': type,
       }),
     );
-    return MovieDetails.fromJson(json, fallbackType: type);
+    final itemMap = json['item'] is Map<String, dynamic> ? json['item'] as Map<String, dynamic> : json;
+    return MovieDetails.fromJson(itemMap, fallbackType: type);
   }
 
   Future<List<MovieEpisode>> episodes({
