@@ -167,6 +167,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _triedServerIds.add(server.id);
     setState(() {
       _selectedServer = server;
+      _showEmbedFallback = false;
+      _embedUrl = null;
+      _embedController = null;
+      _embedLoading = false;
+      _embedError = null;
+      _captureClaimed = false;
       _loading = true;
       _statusText = 'Resolving ${server.name}...';
       _error = null;
@@ -177,9 +183,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
       if (!mounted) return;
       final playable = allSources.where((s) => !s.isEmbed).toList();
       if (playable.isEmpty) {
-        final embedSource = allSources.where((source) => source.isEmbed).firstOrNull;
-        if (embedSource != null && embedSource.url.isNotEmpty) {
-          _openEmbedFallback(embedSource.url);
+        final embedSources = allSources.where((source) => source.isEmbed).toList(growable: false);
+        if (embedSources.isNotEmpty && embedSources.first.url.isNotEmpty) {
+          _openEmbedFallback(embedSources.first.url);
           return;
         }
         final provider = allSources.isNotEmpty ? allSources.first.provider : server.name;
@@ -309,6 +315,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
       _embedError = null;
       _embedController = null;
       _captureClaimed = false;
+      _sources = const [];
+      _selectedSource = null;
       _loading = false;
       _error = null;
       _statusText = 'Opening embedded player…';
@@ -577,6 +585,46 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 ? _buildVideoSurface(controller)
                 : const SizedBox.shrink(),
           ),
+
+          if (_showEmbedFallback)
+            Positioned(
+              left: 0,
+              right: 0,
+              top: 0,
+              child: SafeArea(
+                bottom: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+                  child: Row(
+                    children: [
+                      IconButton(
+                        tooltip: 'Back',
+                        onPressed: () => Navigator.of(context).pop(),
+                        icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
+                      ),
+                      Expanded(
+                        child: Text(
+                          _embedLoading ? 'Connecting to provider…' : 'Embedded player · capturing stream',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Episodes',
+                        onPressed: () => _openSideSheet(0),
+                        icon: const Icon(Icons.list_rounded, color: Colors.white),
+                      ),
+                      IconButton(
+                        tooltip: 'Servers',
+                        onPressed: () => _openSideSheet(1),
+                        icon: const Icon(Icons.dns_rounded, color: Colors.white),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
 
           if (_showEmbedFallback && _embedUrl != null)
             Positioned.fill(
