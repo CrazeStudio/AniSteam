@@ -107,7 +107,7 @@ class ServerRepository {
   Future<PlaybackSource> resolveServer({required ServerEntry server}) async {
     return (await resolveServerQualities(server: server)).first;
   }
-
+  Future<({List<ServerEntry> working, Map<String, List<PlaybackSource>> resolved, Map<String, String> errors})> probeAndFilterServers(List<ServerEntry> servers) async { final working = <ServerEntry>[]; final resolved = <String, List<PlaybackSource>>{}; final errors = <String, String>{}; await Future.wait(servers.map((s) async { try { final sources = await resolveServerQualities(server: s).timeout(const Duration(seconds: 14)); final playable = sources.where((src) => !src.isEmbed && src.url.isNotEmpty).toList(growable: false); if (playable.isNotEmpty) { working.add(s); resolved[s.id] = playable; } else { errors[s.name] = 'No direct playable stream found'; } } catch (e) { errors[s.name] = e.toString().replaceFirst('Exception: ', ''); } })); final workingIds = working.map((s) => s.id).toSet(); final orderedWorking = servers.where((s) => workingIds.contains(s.id)).toList(growable: false); return (working: orderedWorking, resolved: resolved, errors: errors); }
   Future<void> clearCache() async {
     _serverMemory.clear();
     _resolvedCache.clear();
