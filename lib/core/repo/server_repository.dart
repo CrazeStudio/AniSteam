@@ -6,8 +6,8 @@ import '../config/api_config.dart';
 import '../models/anime_models.dart';
 
 class _ResolvedCacheEntry {
-  _ResolvedCacheEntry(this.source, this.storedAt);
-  final PlaybackSource source;
+  _ResolvedCacheEntry(this.sources, this.storedAt);
+  final List<PlaybackSource> sources;
   final DateTime storedAt;
   bool get isFresh => DateTime.now().difference(storedAt) <= ApiConfig.resolveCacheTtl;
 }
@@ -24,7 +24,7 @@ class ServerRepository {
   final Map<String, List<ServerEntry>> _serverMemory = {};
   final Map<String, _ResolvedCacheEntry> _resolvedCache = {};
   final Map<String, Future<List<ServerEntry>>> _inFlightServers = {};
-  final Map<String, Future<PlaybackSource>> _inFlightResolve = {};
+  final Map<String, Future<List<PlaybackSource>>> _inFlightResolve = {};
 
   Future<List<ServerEntry>> getServers({
     required AnimeItem anime,
@@ -77,10 +77,10 @@ class ServerRepository {
     return future;
   }
 
-  Future<PlaybackSource> resolveServer({required ServerEntry server}) async {
+  Future<List<PlaybackSource>> resolveServerQualities({required ServerEntry server}) async {
     final key = '${server.id}:${server.embed ?? ''}';
     final cached = _resolvedCache[key];
-    if (cached != null && cached.isFresh) return cached.source;
+    if (cached != null && cached.isFresh) return cached.sources;
 
     final existing = _inFlightResolve[key];
     if (existing != null) return existing;
@@ -89,12 +89,12 @@ class ServerRepository {
       final targetUrl = server.hasDirectEmbed
           ? server.embed!
           : await _api.fetchEmbedUrl(serverId: server.id);
-      final source = await ProviderPlaybackResolver.resolveUrl(
+      final sources = await ProviderPlaybackResolver.resolveAllQualities(
         targetUrl,
         serverHeaders: server.headers,
       );
-      _resolvedCache[key] = _ResolvedCacheEntry(source, DateTime.now());
-      return source;
+      _resolvedCache[key] = _ResolvedCacheEntry(sources, DateTime.now());
+      return sources;
     }().whenComplete(() {
       // Must not return the removed future, or this request never completes.
       _inFlightResolve.remove(key);
@@ -102,6 +102,10 @@ class ServerRepository {
 
     _inFlightResolve[key] = future;
     return future;
+  }
+
+  Future<PlaybackSource> resolveServer({required ServerEntry server}) async {
+    return (await resolveServerQualities(server: server)).first;
   }
 
   Future<void> clearCache() async {
