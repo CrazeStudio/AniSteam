@@ -167,7 +167,7 @@ class AbyssProxy {
   }
 
   static Future<void> _handleRequest(HttpRequest request) async {
-    final response = request.response;
+    final response = request.response; response.bufferOutput = false;
     try {
       if (request.method != 'GET' && request.method != 'HEAD') {
         response.statusCode = HttpStatus.methodNotAllowed;
@@ -282,7 +282,7 @@ class AbyssProxy {
         final available = chunkBytes.length - sliceStart;
         final bytesToWrite = remaining < available ? remaining : available;
 
-        response.add(chunkBytes.sublist(sliceStart, sliceStart + bytesToWrite));
+        response.add(chunkBytes.sublist(sliceStart, sliceStart + bytesToWrite)); await response.flush();
         currentOffset += bytesToWrite;
       }
 
