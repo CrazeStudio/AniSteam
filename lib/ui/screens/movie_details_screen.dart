@@ -8,6 +8,7 @@ import '../../core/repo/library_store.dart';
 import '../../core/repo/server_repository.dart';
 import '../theme/app_theme.dart';
 import 'player_screen.dart';
+import 'embed_player_screen.dart';
 
 class MovieDetailsScreen extends StatefulWidget {
   const MovieDetailsScreen({
@@ -43,7 +44,31 @@ class _MovieDetailsScreenState extends State<MovieDetailsScreen> {
   int _season = 1;
   int _episode = 1;
 
-  MovieItem get _item => _details?.item ?? widget.initialItem;
+int _fallbackEpisodeExtra = 0;
+
+  MovieItem get _item {
+    final base = widget.initialItem;
+    final d = _details?.item;
+    if (d == null) return base;
+    final t = d.title.trim();
+    final title = (t.isEmpty || t == 'Untitled') ? base.title : t;
+    final poster = d.posterUrl.trim().isNotEmpty ? d.posterUrl : base.posterUrl;
+    final backdrop = (d.backdropUrl != null && d.backdropUrl!.trim().isNotEmpty)
+        ? d.backdropUrl
+        : base.backdropUrl;
+    return MovieItem(
+      id: d.id != 0 ? d.id : base.id,
+      title: title,
+      mediaType: d.mediaType.isNotEmpty ? d.mediaType : base.mediaType,
+      posterUrl: poster,
+      backdropUrl: backdrop,
+      overview: (d.overview != null && d.overview!.trim().isNotEmpty) ? d.overview : base.overview,
+      year: (d.year != null && d.year!.trim().isNotEmpty) ? d.year : base.year,
+      rating: (d.rating != null && d.rating!.trim().isNotEmpty) ? d.rating : base.rating,
+      watchUrl: d.watchUrl ?? base.watchUrl,
+      source: d.source.isNotEmpty ? d.source : base.source,
+    );
+  }
   int get _maxSeasons {
     final count = _details?.seasonCount ?? 1;
     return count > 0 ? count : 1;
@@ -241,12 +266,51 @@ class _MovieDetailsScreenState extends State<MovieDetailsScreen> {
       ),
     );
   }
+  bool _isRealMediaUrl(String? u) {
+    if (u == null || u.trim().isEmpty) return false;
+    final lower = u.toLowerCase();
+    return lower.contains('.m3u8') ||
+        lower.contains('.mp4') ||
+        lower.contains('.mpd') ||
+        lower.contains('.webm');
+  }
 
   Future<void> _extractAndPlay(MoviePlayerCandidate candidate) async {
     setState(() {
       _extractingProvider = candidate.provider;
       _inlineNotice = null;
     });
+    if (_isRealMediaUrl(candidate.directMedia)) {
+      final directServer = ServerEntry(
+        id: '${candidate.provider}_direct',
+        name: candidate.provider,
+        type: 'sub',
+        embed: candidate.directMedia!,
+      );
+      setState(() => _extractingProvider = null);
+      await _launchPlayer(
+        candidate,
+        url: candidate.directMedia!,
+        serverEntry: directServer,
+      );
+      return;
+    }
+    final onlineList = _candidates.where((c) => c.isOnline && c.bestEmbedUrl.isNotEmpty).toList();
+    final providers = onlineList.isNotEmpty ? onlineList : _candidates.where((c) => c.bestEmbedUrl.isNotEmpty).toList();
+    final idx = providers.indexWhere((c) => c.provider == candidate.provider && c.bestEmbedUrl == candidate.bestEmbedUrl);
+    setState(() => _extractingProvider = null);
+    if (!mounted) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => EmbedPlayerScreen(
+          title: _item.title,
+          subtitle: _item.isTv ? 'S$_season E$_episode' : (_item.year ?? ''),
+          providers: providers.isNotEmpty ? providers : [candidate],
+          initialIndex: idx >= 0 ? idx : 0,
+        ),
+      ),
+    );
+    return;
 
     try {
       if (candidate.hasDirectMedia) {
@@ -547,15 +611,63 @@ class _MovieDetailsScreenState extends State<MovieDetailsScreen> {
                         ),
                       ),
                     )
-                  else if (_episodesError != null)
-                    _errorCard(_episodesError!, _loadEpisodes)
-                  else if (_episodes.isEmpty)
-                    _glassCard(
-                      child: const Text(
-                        'No episode details available for this season.',
-                        style: TextStyle(color: AppTheme.textSecondary),
+                 else if (_episodesError != null || _episodes.isEmpty) ...[
+                    if (_episodesError != null)
+                      _errorCard(_episodesError!, _loadEpisodes)
+                    else
+                      _glassCard(
+                        child: const Text(
+                          'No episode details available for this season. Select an episode below:',
+                          style: TextStyle(color: AppTheme.textSecondary),
+                        ),
                       ),
-                    )
+                    const SizedBox(height: 12),
+                    Builder(
+                      builder: (context) {
+                        final activeSeason = _seasonOptions
+                            .where((s) => s.seasonNumber == _season)
+                            .cast<MovieSeason?>()
+                            .firstOrNull;
+                        final baseCount = (activeSeason != null && activeSeason.episodeCount > 0)
+                            ? activeSeason.episodeCount
+                            : 12;
+                        final totalCount = baseCount + _fallbackEpisodeExtra;
+                        return Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            for (int ep = 1; ep <= totalCount; ep++)
+                              ChoiceChip(
+                                label: Text('EP $ep'),
+                                selected: _episode == ep,
+                                selectedColor: AppTheme.primary,
+                                backgroundColor: AppTheme.surfaceGlass,
+                                labelStyle: TextStyle(
+                                  color: _episode == ep ? Colors.white : AppTheme.textPrimary,
+                                  fontWeight: _episode == ep ? FontWeight.w700 : FontWeight.w500,
+                                ),
+                                onSelected: (_) {
+                                  if (_episode == ep) return;
+                                  setState(() => _episode = ep);
+                                  _loadCandidates();
+                                },
+                              ),
+                            ActionChip(
+                              label: const Text('+12'),
+                              backgroundColor: AppTheme.surfaceHigh,
+                              labelStyle: const TextStyle(
+                                color: AppTheme.accent,
+                                fontWeight: FontWeight.w700,
+                              ),
+                              onPressed: () {
+                                setState(() => _fallbackEpisodeExtra += 12);
+                              },
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+                  ]
                   else
                     ..._episodes.map(_buildEpisodeTile),
                 ],
