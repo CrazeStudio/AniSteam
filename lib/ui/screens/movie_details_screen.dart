@@ -1,8 +1,6 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import '../../core/api/mission_movie_api.dart';
-import '../../core/api/playback_quality_resolver.dart';
 import '../../core/models/anime_models.dart';
 import '../../core/repo/library_store.dart';
 import '../../core/repo/server_repository.dart';
@@ -245,27 +243,6 @@ int _fallbackEpisodeExtra = 0;
     );
   }
 
-  Future<void> _copyEmbedFallback(String bestEmbedUrl) async {
-    await Clipboard.setData(ClipboardData(text: bestEmbedUrl));
-    if (!mounted) return;
-    final message =
-        'Embed URL copied (no direct stream extracted): $bestEmbedUrl';
-    setState(() {
-      _extractingProvider = null;
-      _inlineNotice = message;
-    });
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        backgroundColor: AppTheme.surfaceHigh,
-        content: Text(
-          message,
-          maxLines: 3,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(color: AppTheme.textPrimary),
-        ),
-      ),
-    );
-  }
   bool _isRealMediaUrl(String? u) {
     if (u == null || u.trim().isEmpty) return false;
     final lower = u.toLowerCase();
