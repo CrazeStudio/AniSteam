@@ -310,53 +310,6 @@ int _fallbackEpisodeExtra = 0;
         ),
       ),
     );
-    return;
-
-    try {
-      if (candidate.hasDirectMedia) {
-        final directServer = ServerEntry(
-          id: '${candidate.provider}_direct',
-          name: candidate.provider,
-          type: 'sub',
-          embed: candidate.directMedia!,
-        );
-        setState(() => _extractingProvider = null);
-        await _launchPlayer(
-          candidate,
-          url: candidate.directMedia!,
-          serverEntry: directServer,
-        );
-        return;
-      }
-
-      final targetUrl = candidate.bestEmbedUrl;
-      final sources = await PlaybackQualityResolver.resolveAllQualities(
-        targetUrl,
-      );
-      if (!mounted) return;
-
-      final hasDirect = sources.any((src) => !src.isEmbed && src.url.isNotEmpty);
-      if (hasDirect) {
-        final tempServer = ServerEntry(
-          id: candidate.provider,
-          name: candidate.provider,
-          type: 'sub',
-          embed: targetUrl,
-        );
-        setState(() => _extractingProvider = null);
-        await _launchPlayer(
-          candidate,
-          url: targetUrl,
-          serverEntry: tempServer,
-        );
-        return;
-      }
-
-      await _copyEmbedFallback(targetUrl);
-    } catch (_) {
-      if (!mounted) return;
-      await _copyEmbedFallback(candidate.bestEmbedUrl);
-    }
   }
 
   String? _formatRuntime(int? minutes) {
