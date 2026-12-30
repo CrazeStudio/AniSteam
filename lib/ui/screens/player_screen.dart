@@ -433,7 +433,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
         useSafeArea: true,
         backgroundColor: Colors.transparent,
         builder: (sheetContext) => SizedBox(
-          height: (size.height * 0.78).clamp(360.0, 680.0),
+          height: (size.height * 0.78).clamp(360.0, 680.0).toDouble(),
           width: double.infinity,
           child: PlayerSideSheet(
             initialTab: tab,
