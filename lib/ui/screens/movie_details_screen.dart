@@ -5,6 +5,9 @@ import '../../core/repo/library_store.dart';
 import '../../core/repo/server_repository.dart';
 import '../theme/app_theme.dart';
 import 'embed_player_screen.dart';
+import '../../core/api/smart_stream_extractor.dart';
+import '../../core/models/anime_models.dart';
+import 'player_screen.dart';
 
 class MovieDetailsScreen extends StatefulWidget {
   const MovieDetailsScreen({
@@ -201,21 +204,85 @@ int _fallbackEpisodeExtra = 0;
       _extractingProvider = candidate.provider;
       _inlineNotice = null;
     });
-    final onlineList = _candidates.where((c) => c.isOnline && c.bestEmbedUrl.isNotEmpty).toList();
-    final providers = onlineList.isNotEmpty ? onlineList : _candidates.where((c) => c.bestEmbedUrl.isNotEmpty).toList();
-    final idx = providers.indexWhere((c) => c.provider == candidate.provider && c.bestEmbedUrl == candidate.bestEmbedUrl);
-    setState(() => _extractingProvider = null);
-    if (!mounted) return;
-    await Navigator.of(context).push(
-      MaterialPageRoute(
+
+    final onlineList = _candidates
+        .where((c) => c.isOnline && c.bestEmbedUrl.isNotEmpty)
+        .toList();
+    final allWithUrl = _candidates.where((c) => c.bestEmbedUrl.isNotEmpty).toList();
+    final embedProviders = onlineList.isNotEmpty
+        ? onlineList
+        : (allWithUrl.isNotEmpty ? allWithUrl : [candidate]);
+    final foundIndex = embedProviders.indexWhere(
+      (c) => c.provider == candidate.provider && c.bestEmbedUrl == candidate.bestEmbedUrl,
+    );
+    final initialIndex = foundIndex >= 0 ? foundIndex : 0;
+    final subtitle = _item.isTv ? 'S$_season E$_episode' : (_item.year ?? '');
+
+    Future<void> openEmbed({bool replace = false}) async {
+      final route = MaterialPageRoute(
         builder: (_) => EmbedPlayerScreen(
           title: _item.title,
-          subtitle: _item.isTv ? 'S$_season E$_episode' : (_item.year ?? ''),
-          providers: providers.isNotEmpty ? providers : [candidate],
-          initialIndex: idx >= 0 ? idx : 0,
+          subtitle: subtitle,
+          providers: embedProviders,
+          initialIndex: initialIndex,
         ),
-      ),
-    );
+      );
+      if (replace) {
+        await Navigator.of(context).pushReplacement(route);
+      } else {
+        await Navigator.of(context).push(route);
+      }
+    }
+
+    final extracted = await SmartStreamExtractor.extract(candidate.bestEmbedUrl)
+        .timeout(const Duration(seconds: 9), onTimeout: () => const []);
+
+    if (!mounted) return;
+    setState(() => _extractingProvider = null);
+
+    if (extracted.isNotEmpty &&
+        extracted.any((s) => !s.isEmbed && s.url.isNotEmpty)) {
+      final directSource =
+          extracted.firstWhere((s) => !s.isEmbed && s.url.isNotEmpty);
+      final serverEntry = ServerEntry(
+        id: '${candidate.provider}_extracted',
+        name: '${candidate.provider} (Direct)',
+        type: 'sub',
+        embed: directSource.url,
+        headers: directSource.headers,
+      );
+      final animeItem = AnimeItem(
+        id: _item.id.toString(),
+        title: _item.title,
+        posterUrl: _item.posterUrl,
+        bannerUrl: _item.backdropUrl,
+        type: _item.isTv ? 'TV' : 'Movie',
+        year: _item.year,
+      );
+      final epItem = EpisodeItem(
+        id: _item.isTv ? '${_item.id}_s${_season}_e$_episode' : _item.id.toString(),
+        number: _item.isTv ? _episode : 1,
+        title: _item.isTv ? 'S$_season E$_episode' : _item.title,
+      );
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => PlayerScreen(
+            anime: animeItem,
+            episodes: [epItem],
+            initialIndex: 0,
+            serverRepository: widget.serverRepository,
+            library: widget.library,
+            initialServers: [serverEntry],
+            onFallbackToEmbed: () {
+              openEmbed(replace: true);
+            },
+          ),
+        ),
+      );
+      return;
+    }
+
+    await openEmbed();
   }
 
   MoviePlayerCandidate? _pickBestCandidate() {
