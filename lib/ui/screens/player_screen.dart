@@ -24,14 +24,14 @@ class PlayerScreen extends StatefulWidget {
     required this.episodes,
     required this.initialIndex,
     required this.serverRepository,
-    required this.library, this.initialServers,
+    required this.library, this.initialServers, this.onFallbackToEmbed,
   });
 
   final AnimeItem anime;
   final List<EpisodeItem> episodes;
   final int initialIndex;
   final ServerRepository serverRepository;
-  final LibraryStore library; final List<ServerEntry>? initialServers;
+  final LibraryStore library; final List<ServerEntry>? initialServers; final VoidCallback? onFallbackToEmbed;
 
   @override
   State<PlayerScreen> createState() => _PlayerScreenState();
@@ -50,7 +50,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   int _sideSheetTab = 0;
   bool _isFullscreen = false;
   bool _isLocked = false;
-  bool _autoAdvancing = false;
+  bool _autoAdvancing = false; bool _didAutoFallback = false;
   double _playbackSpeed = 1.0;
   _VideoFitMode _fitMode = _VideoFitMode.fit;
   String _statusText = 'Loading servers...';
@@ -147,7 +147,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
         setState(() {
           _loading = false;
           _error = 'No playable servers found for this episode.';
-        });
+        }); _triggerAutoFallback();
         return;
       }
       setState(() => _statusText = 'Checking ${servers.length} servers...'); final probed = await widget.serverRepository.probeAndFilterServers(servers); if (!mounted) return; setState(() => _servers = probed.working); if (probed.working.isEmpty) { setState(() { _loading = false; _error = probed.errors.isEmpty ? 'No working servers found for this episode.' : probed.errors.entries.map((e) => '${e.key}: ${e.value}').take(4).join('\n'); }); return; } final preferred = widget.library.preferredLanguage.toLowerCase();
@@ -161,6 +161,15 @@ class _PlayerScreenState extends State<PlayerScreen> {
       setState(() {
         _loading = false;
         _error = e.toString();
+      }); _triggerAutoFallback();
+    }
+  }
+
+  void _triggerAutoFallback() {
+    if (widget.onFallbackToEmbed != null && !_didAutoFallback) {
+      _didAutoFallback = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) widget.onFallbackToEmbed!();
       });
     }
   }
@@ -302,7 +311,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
         setState(() {
           _loading = false;
           _error = 'Playback failed: $e';
-        });
+        }); _triggerAutoFallback();
       }
     }
   }
