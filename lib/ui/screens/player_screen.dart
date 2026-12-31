@@ -150,7 +150,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
         }); _triggerAutoFallback();
         return;
       }
-      setState(() => _statusText = 'Checking ${servers.length} servers...'); final probed = await widget.serverRepository.probeAndFilterServers(servers); if (!mounted) return; setState(() => _servers = probed.working); if (probed.working.isEmpty) { setState(() { _loading = false; _error = probed.errors.isEmpty ? 'No working servers found for this episode.' : probed.errors.entries.map((e) => '${e.key}: ${e.value}').take(4).join('\n'); }); return; } final preferred = widget.library.preferredLanguage.toLowerCase();
+      setState(() => _statusText = 'Checking ${servers.length} servers...'); final probed = await widget.serverRepository.probeAndFilterServers(servers); if (!mounted) return; setState(() => _servers = probed.working); if (probed.working.isEmpty) { setState(() { _loading = false; _error = probed.errors.isEmpty ? 'No working servers found for this episode.' : probed.errors.entries.map((e) => '${e.key}: ${e.value}').take(4).join('\n'); }); _triggerAutoFallback(); return; } final preferred = widget.library.preferredLanguage.toLowerCase();
       final match = probed.working.firstWhere(
         (s) => s.type.toLowerCase() == preferred,
         orElse: () => probed.working.first,
