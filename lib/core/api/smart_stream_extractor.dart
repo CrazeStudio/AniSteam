@@ -40,6 +40,50 @@ class SmartStreamExtractor {
     'twitter',
   ];
 
+  static const List<String> _blockedExtensions = [
+    '.js',
+    '.mjs',
+    '.css',
+    '.json',
+    '.html',
+    '.htm',
+    '.php',
+    '.png',
+    '.jpg',
+    '.jpeg',
+    '.webp',
+    '.svg',
+    '.gif',
+    '.woff',
+    '.woff2',
+    '.ttf',
+  ];
+
+  static const List<String> _blockedContentTypes = [
+    'text/html',
+    'javascript',
+    'ecmascript',
+    'text/css',
+    'text/plain',
+    'application/json',
+    'image/',
+    'xml',
+  ];
+
+  static const List<String> _allowedContentTypes = [
+    'video/',
+    'mpegurl',
+    'dash+xml',
+    'audio/',
+    'octet-stream',
+  ];
+
+  static bool _hasBlockedExtension(String url) {
+    final uri = Uri.tryParse(url);
+    final path = (uri != null ? uri.path : url.split('?').first).toLowerCase();
+    return _blockedExtensions.any(path.endsWith);
+  }
+
   static Future<List<PlaybackSource>> extract(
     String rawUrl, {
     Map<String, String> headers = const {},
@@ -93,8 +137,12 @@ class SmartStreamExtractor {
         serverHeaders: safeHeaders,
         client: client,
       );
-      final nonEmbed =
-          resolved.where((src) => !src.isEmbed && src.url.isNotEmpty).toList();
+      final nonEmbed = resolved
+          .where((src) =>
+              !src.isEmbed &&
+              src.url.isNotEmpty &&
+              !_hasBlockedExtension(src.url))
+          .toList();
       if (nonEmbed.isNotEmpty) {
         final verified = await _verifyStream(
           nonEmbed.first.url,
@@ -207,22 +255,36 @@ class SmartStreamExtractor {
       return false;
     }
 
+    final pathLower = uri.path.toLowerCase();
+    if (_blockedExtensions.any(pathLower.endsWith)) {
+      return false;
+    }
+    final isM3u8Path = pathLower.endsWith('.m3u8');
+
     final reqHeaders = HeaderValidator.sanitize({
       'User-Agent': _ua,
       ...headers,
     });
 
-    try {
-      final headResp = await client
-          .head(uri, headers: reqHeaders)
-          .timeout(const Duration(seconds: 4));
-      final headType = (headResp.headers['content-type'] ?? '').toLowerCase();
-      if (headResp.statusCode >= 200 &&
-          headResp.statusCode < 400 &&
-          !headType.contains('text/html')) {
-        return true;
-      }
-    } catch (_) {}
+    if (!isM3u8Path) {
+      try {
+        final headResp = await client
+            .head(uri, headers: reqHeaders)
+            .timeout(const Duration(seconds: 4));
+        if (headResp.statusCode < 200 || headResp.statusCode >= 400) {
+          return false;
+        }
+        final contentType =
+            (headResp.headers['content-type'] ?? '').toLowerCase();
+        if (_blockedContentTypes.any(contentType.contains)) {
+          return false;
+        }
+        if (!contentType.contains('mpegurl') &&
+            _allowedContentTypes.any(contentType.contains)) {
+          return true;
+        }
+      } catch (_) {}
+    }
 
     try {
       final getResp = await client
@@ -234,10 +296,22 @@ class SmartStreamExtractor {
             }),
           )
           .timeout(const Duration(seconds: 4));
-      final getType = (getResp.headers['content-type'] ?? '').toLowerCase();
-      return getResp.statusCode >= 200 &&
-          getResp.statusCode < 400 &&
-          !getType.contains('text/html');
+      if (getResp.statusCode < 200 || getResp.statusCode >= 400) {
+        return false;
+      }
+      final contentType =
+          (getResp.headers['content-type'] ?? '').toLowerCase();
+      if (_blockedContentTypes.any(contentType.contains)) {
+        return false;
+      }
+      final isM3u8 = isM3u8Path || contentType.contains('mpegurl');
+      if (isM3u8) {
+        final bodyStart = utf8
+            .decode(getResp.bodyBytes, allowMalformed: true)
+            .trimLeft();
+        return bodyStart.startsWith('#EXTM3U');
+      }
+      return _allowedContentTypes.any(contentType.contains);
     } catch (_) {
       return false;
     }
@@ -260,6 +334,7 @@ class SmartStreamExtractor {
       if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://')) {
         return;
       }
+      if (_hasBlockedExtension(trimmed)) return;
       if (seen.add(trimmed)) results.add(trimmed);
     }
 
