@@ -647,6 +647,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
             Expanded(child: _PlayerActionTile(icon: Icons.dns_rounded, title: 'Servers', subtitle: serverName, onTap: () => _openSideSheet(1))),
             const SizedBox(width: 9),
             Expanded(child: _PlayerActionTile(icon: Icons.high_quality_rounded, title: 'Quality', subtitle: _selectedSource?.quality ?? 'Auto', onTap: () => _openSideSheet(2))),
+            const SizedBox(width: 9),
+            Expanded(child: _PlayerActionTile(icon: Icons.translate_rounded, title: 'Language', subtitle: _selectedServer?.type.toUpperCase() ?? 'SUB / DUB', onTap: () => _openSideSheet(3))),
           ]),
           if (_selectedSource != null) ...[
             const SizedBox(height: 14),
