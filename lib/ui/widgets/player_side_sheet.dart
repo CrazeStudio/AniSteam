@@ -87,7 +87,7 @@ class _PlayerSideSheetState extends State<PlayerSideSheet> {
   void didUpdateWidget(covariant PlayerSideSheet oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.initialTab != widget.initialTab) {
-      _tab = widget.initialTab.clamp(0, 3);
+      _tab = widget.initialTab.clamp(0, 4);
     }
   }
 
@@ -118,22 +118,26 @@ class _PlayerSideSheetState extends State<PlayerSideSheet> {
                   padding: const EdgeInsets.fromLTRB(12, 10, 8, 8),
                   child: Row(
                     children: [
-                      _tabChip(0, 'Episodes'),
-                      const SizedBox(width: 6),
-                      _tabChip(1, 'Servers'),
-                      const SizedBox(width: 6),
-                      _tabChip(2, 'Quality'),
-                      const SizedBox(width: 6),
-                      _tabChip(3, 'Language'),
-                      const SizedBox(width: 6),
-                      _tabChip(4, 'Settings'),
-                      const Spacer(),
-                      IconButton(
-                        icon: const Icon(
-                          Icons.close_rounded,
-                          color: AppTheme.textPrimary,
-                          size: 20,
+                      Expanded(
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            children: [
+                              _tabChip(0, 'Episodes'),
+                              const SizedBox(width: 6),
+                              _tabChip(1, 'Servers'),
+                              const SizedBox(width: 6),
+                              _tabChip(2, 'Quality'),
+                              const SizedBox(width: 6),
+                              _tabChip(3, 'Language'),
+                              const SizedBox(width: 6),
+                              _tabChip(4, 'Settings'),
+                            ],
+                          ),
                         ),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.close_rounded, color: AppTheme.textPrimary, size: 20),
                         tooltip: 'Close',
                         visualDensity: VisualDensity.compact,
                         onPressed: widget.onClose,
