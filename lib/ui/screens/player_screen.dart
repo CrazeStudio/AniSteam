@@ -3,10 +3,12 @@ import 'dart:ui';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:video_player/video_player.dart';
+import 'package:media_kit/media_kit.dart';
+import 'package:media_kit_video/media_kit_video.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 import '../../core/models/anime_models.dart';
+import '../../core/player/media_kit_video_controller.dart';
 import '../../core/api/playback_quality_resolver.dart';
 import '../../core/api/provider_playback_resolver.dart';
 import '../../core/repo/library_store.dart';
@@ -39,7 +41,7 @@ class PlayerScreen extends StatefulWidget {
 
 class _PlayerScreenState extends State<PlayerScreen> {
   late int _episodeIndex;
-  VideoPlayerController? _controller;
+  MediaKitVideoController? _controller;
   Timer? _hideTimer;
   Timer? _progressTimer;
   Timer? _rippleTimer;
@@ -254,7 +256,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _progressTimer?.cancel();
     await oldController?.dispose();
 
-    final controller = VideoPlayerController.networkUrl(
+    final controller = MediaKitVideoController.networkUrl(
       Uri.parse(source.url),
       httpHeaders: source.headers,
     );
@@ -581,9 +583,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
     );
   }
 
-  Widget _buildVideoSurface(VideoPlayerController controller) {
+  Widget _buildVideoSurface(MediaKitVideoController controller) {
     final size = controller.value.size;
-    final videoWidget = VideoPlayer(controller);
+    final videoWidget = Video(
+      controller: controller.videoController,
+      controls: NoVideoControls,
+    );
 
     return switch (_fitMode) {
       _VideoFitMode.fit => Center(
