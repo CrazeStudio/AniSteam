@@ -41,7 +41,7 @@ class _PlayerSideSheetState extends State<PlayerSideSheet> {
   @override
   void initState() {
     super.initState();
-    _tab = widget.initialTab.clamp(0, 2);
+    _tab = widget.initialTab.clamp(0, 3);
   }
 
   @override
@@ -84,6 +84,8 @@ class _PlayerSideSheetState extends State<PlayerSideSheet> {
                       _tabChip(1, 'Servers'),
                       const SizedBox(width: 6),
                       _tabChip(2, 'Quality'),
+                      const SizedBox(width: 6),
+                      _tabChip(3, 'Language'),
                       const Spacer(),
                       IconButton(
                         icon: const Icon(
@@ -106,7 +108,8 @@ class _PlayerSideSheetState extends State<PlayerSideSheet> {
                   child: switch (_tab) {
                     0 => _buildEpisodes(),
                     1 => _buildServers(),
-                    _ => _buildQualities(),
+                    2 => _buildQualities(),
+                    _ => _buildLanguages(),
                   },
                 ),
               ],
@@ -381,6 +384,110 @@ class _PlayerSideSheetState extends State<PlayerSideSheet> {
           ),
         );
       },
+    );
+  }
+
+  Widget _buildLanguages() {
+    final languageServers = widget.servers.where((server) {
+      final type = server.type.trim().toLowerCase();
+      return type == 'sub' || type == 'dub' || type == 'raw' ||
+          type.contains('sub') || type.contains('dub');
+    }).toList(growable: false);
+
+    if (languageServers.isEmpty) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(20),
+          child: Text(
+            'This episode has no separate language servers.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: AppTheme.textSecondary, fontSize: 12.5),
+          ),
+        ),
+      );
+    }
+
+    final categories = <String, List<ServerEntry>>{};
+    for (final server in languageServers) {
+      final category = server.type.trim().toUpperCase();
+      categories.putIfAbsent(category, () => <ServerEntry>[]).add(server);
+    }
+
+    return ListView(
+      padding: const EdgeInsets.all(10),
+      children: [
+        for (final entry in categories.entries) ...[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(2, 8, 2, 7),
+            child: Text(
+              entry.key,
+              style: const TextStyle(
+                color: AppTheme.primarySoft,
+                fontSize: 10,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 1,
+              ),
+            ),
+          ),
+          for (final server in entry.value) ...[
+            _languageServerCard(server),
+            const SizedBox(height: 6),
+          ],
+        ],
+      ],
+    );
+  }
+
+  Widget _languageServerCard(ServerEntry server) {
+    final active = widget.selectedServer?.id == server.id &&
+        widget.selectedServer?.category == server.category;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: () => widget.onServerSelected(server),
+        borderRadius: BorderRadius.circular(12),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+          decoration: BoxDecoration(
+            color: active
+                ? AppTheme.primary.withValues(alpha: 0.22)
+                : AppTheme.surface.withValues(alpha: 0.45),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: active ? AppTheme.primary.withValues(alpha: 0.75) : AppTheme.border,
+              width: 0.8,
+            ),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  server.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: active ? Colors.white : AppTheme.textPrimary,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              Text(
+                server.type.toUpperCase(),
+                style: const TextStyle(
+                  color: AppTheme.textSecondary,
+                  fontSize: 10,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              if (active) ...[
+                const SizedBox(width: 8),
+                const Icon(Icons.check_circle_rounded, color: AppTheme.primarySoft, size: 18),
+              ],
+            ],
+          ),
+        ),
+      ),
     );
   }
 
