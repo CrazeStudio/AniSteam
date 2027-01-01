@@ -84,13 +84,23 @@ class SmartStreamExtractor {
     return _blockedExtensions.any(path.endsWith);
   }
 
+  static bool _isLocalAbyssProxyUrl(String url) {
+    final uri = Uri.tryParse(url);
+    if (uri == null) return false;
+    final host = uri.host.toLowerCase();
+    final isLoopback = host == '127.0.0.1' || host == 'localhost' || host == '::1';
+    return isLoopback && uri.path.contains('/abyss/');
+  }
+
   static Future<List<PlaybackSource>> extract(
     String rawUrl, {
     Map<String, String> headers = const {},
     int maxDepth = 3,
     http.Client? client,
   }) async {
-    final trimmed = rawUrl.trim(); final cleanUrl = trimmed.startsWith('//') ? 'https:$trimmed' : trimmed; if (cleanUrl.toLowerCase().contains('vidout')) return const [];
+    final trimmed = rawUrl.trim();
+    final cleanUrl = trimmed.startsWith('//') ? 'https:$trimmed' : trimmed;
+    if (cleanUrl.toLowerCase().contains('vidout')) return const [];
     if (cleanUrl.isEmpty) return const [];
 
     final httpClient = client ?? http.Client();
@@ -144,6 +154,9 @@ class SmartStreamExtractor {
               !_hasBlockedExtension(src.url))
           .toList();
       if (nonEmbed.isNotEmpty) {
+        if (_isLocalAbyssProxyUrl(nonEmbed.first.url)) {
+          return nonEmbed;
+        }
         final verified = await _verifyStream(
           nonEmbed.first.url,
           headers: nonEmbed.first.headers,
@@ -370,7 +383,12 @@ class SmartStreamExtractor {
     for (final m in _iframeRegex.allMatches(html)) {
       final raw = m.group(1)?.trim() ?? '';
       if (raw.isEmpty) continue;
-      Uri resolved; try { resolved = baseUri.resolve(raw); } catch (_) { continue; }
+      Uri resolved;
+      try {
+        resolved = baseUri.resolve(raw);
+      } catch (_) {
+        continue;
+      }
       if (resolved.scheme != 'https') continue;
       final full = resolved.toString();
       final lower = full.toLowerCase();
