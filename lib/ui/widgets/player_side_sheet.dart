@@ -27,6 +27,16 @@ class PlayerSideSheet extends StatefulWidget {
     this.selectedSubtitleTrackId,
     this.onAudioTrackSelected,
     this.onSubtitleTrackSelected,
+    this.brightness = 0.75,
+    this.volume = 1.0,
+    this.skipSeconds = 10,
+    this.fitMode = 'Fit',
+    this.autoPlay = true,
+    this.onBrightnessChanged,
+    this.onVolumeChanged,
+    this.onSkipSecondsChanged,
+    this.onFitModeChanged,
+    this.onAutoPlayChanged,
   });
 
   final List<EpisodeItem> episodes;
@@ -49,6 +59,16 @@ class PlayerSideSheet extends StatefulWidget {
   final String? selectedSubtitleTrackId;
   final ValueChanged<mk.AudioTrack>? onAudioTrackSelected;
   final ValueChanged<mk.SubtitleTrack>? onSubtitleTrackSelected;
+  final double brightness;
+  final double volume;
+  final int skipSeconds;
+  final String fitMode;
+  final bool autoPlay;
+  final ValueChanged<double>? onBrightnessChanged;
+  final ValueChanged<double>? onVolumeChanged;
+  final ValueChanged<int>? onSkipSecondsChanged;
+  final ValueChanged<String>? onFitModeChanged;
+  final ValueChanged<bool>? onAutoPlayChanged;
 
   @override
   State<PlayerSideSheet> createState() => _PlayerSideSheetState();
@@ -60,7 +80,7 @@ class _PlayerSideSheetState extends State<PlayerSideSheet> {
   @override
   void initState() {
     super.initState();
-    _tab = widget.initialTab.clamp(0, 3);
+    _tab = widget.initialTab.clamp(0, 4);
   }
 
   @override
@@ -105,6 +125,8 @@ class _PlayerSideSheetState extends State<PlayerSideSheet> {
                       _tabChip(2, 'Quality'),
                       const SizedBox(width: 6),
                       _tabChip(3, 'Language'),
+                      const SizedBox(width: 6),
+                      _tabChip(4, 'Settings'),
                       const Spacer(),
                       IconButton(
                         icon: const Icon(
@@ -128,7 +150,8 @@ class _PlayerSideSheetState extends State<PlayerSideSheet> {
                     0 => _buildEpisodes(),
                     1 => _buildServers(),
                     2 => _buildQualities(),
-                    _ => _buildLanguages(),
+                    3 => _buildLanguages(),
+                    _ => _buildSettings(),
                   },
                 ),
               ],
@@ -618,6 +641,70 @@ class _PlayerSideSheetState extends State<PlayerSideSheet> {
             ),
           ),
         ],
+      ],
+    );
+  }
+
+  Widget _buildSettings() {
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 20),
+      children: [
+        _trackSectionTitle('DISPLAY'),
+        Row(
+          children: [
+            const Expanded(child: Text('Screen brightness', style: TextStyle(color: AppTheme.textPrimary, fontSize: 12))),
+            Text('${(widget.brightness * 100).round()}%', style: const TextStyle(color: AppTheme.textSecondary, fontSize: 11)),
+          ],
+        ),
+        Slider(
+          value: widget.brightness.clamp(0.05, 1.0),
+          onChanged: widget.onBrightnessChanged,
+        ),
+        Row(
+          children: [
+            const Expanded(child: Text('Stream volume', style: TextStyle(color: AppTheme.textPrimary, fontSize: 12))),
+            Text('${(widget.volume * 100).round()}%', style: const TextStyle(color: AppTheme.textSecondary, fontSize: 11)),
+          ],
+        ),
+        Slider(
+          value: widget.volume.clamp(0.0, 1.0),
+          onChanged: widget.onVolumeChanged,
+        ),
+        const SizedBox(height: 14),
+        _trackSectionTitle('DOUBLE-TAP SEEK INTERVAL'),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            for (final seconds in [5, 10, 15, 30, 45, 60])
+              ChoiceChip(
+                label: Text('${seconds}s'),
+                selected: widget.skipSeconds == seconds,
+                onSelected: (_) => widget.onSkipSecondsChanged?.call(seconds),
+              ),
+          ],
+        ),
+        const SizedBox(height: 14),
+        _trackSectionTitle('VIDEO ASPECT RATIO'),
+        Wrap(
+          spacing: 6,
+          children: [
+            for (final mode in ['Fit', 'Fill', '16:9'])
+              ChoiceChip(
+                label: Text(mode),
+                selected: widget.fitMode == mode,
+                onSelected: (_) => widget.onFitModeChanged?.call(mode),
+              ),
+          ],
+        ),
+        const SizedBox(height: 14),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Auto-play next episode', style: TextStyle(color: AppTheme.textPrimary, fontSize: 12, fontWeight: FontWeight.w700)),
+          subtitle: const Text('Start the next episode after the countdown', style: TextStyle(color: AppTheme.textSecondary, fontSize: 10)),
+          value: widget.autoPlay,
+          onChanged: widget.onAutoPlayChanged,
+        ),
       ],
     );
   }
