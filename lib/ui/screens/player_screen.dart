@@ -4,6 +4,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit_video/media_kit_video.dart';
+import 'package:media_kit/media_kit.dart' as mk;
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 import '../../core/models/anime_models.dart';
@@ -44,6 +45,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
   Timer? _hideTimer;
   Timer? _progressTimer;
   Timer? _rippleTimer;
+  StreamSubscription<String>? _playerErrorSubscription;
+  bool _handlingPlaybackError = false;
+  String? _preferredAudioLanguage;
+  String? _preferredSubtitleLanguage;
+  bool _subtitlesDisabled = false;
 
   bool _loading = true;
   bool _showControls = true;
@@ -92,6 +98,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _hideTimer?.cancel();
     _progressTimer?.cancel();
     _rippleTimer?.cancel();
+    _playerErrorSubscription?.cancel();
     _saveProgressSnapshot();
     _controller?.removeListener(_handleControllerTick);
     _controller?.dispose();
@@ -253,6 +260,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final wasPlaying = oldController?.value.isPlaying ?? true;
 
     oldController?.removeListener(_handleControllerTick);
+    await _playerErrorSubscription?.cancel();
+    _playerErrorSubscription = null;
     _progressTimer?.cancel();
     await oldController?.dispose();
 
@@ -260,6 +269,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
       Uri.parse(source.url),
       httpHeaders: source.headers,
     );
+    _handlingPlaybackError = false;
+    _playerErrorSubscription = controller.player.stream.error.listen((message) {
+      if (!mounted || _controller != controller || _handlingPlaybackError) return;
+      _handlingPlaybackError = true;
+      unawaited(_handleRuntimePlaybackError(controller, message));
+    });
     setState(() {
       _selectedSource = source;
       _controller = controller;
@@ -277,6 +292,20 @@ class _PlayerScreenState extends State<PlayerScreen> {
         return;
       }
       await controller.setPlaybackSpeed(_playbackSpeed);
+      if (_preferredAudioLanguage != null) {
+        final audio = controller.player.state.tracks.audio.where(
+          (track) => track.language?.toLowerCase() == _preferredAudioLanguage!.toLowerCase(),
+        );
+        if (audio.isNotEmpty) await controller.player.setAudioTrack(audio.first);
+      }
+      if (_subtitlesDisabled) {
+        await controller.player.setSubtitleTrack(mk.SubtitleTrack.no());
+      } else if (_preferredSubtitleLanguage != null) {
+        final subtitles = controller.player.state.tracks.subtitle.where(
+          (track) => track.language?.toLowerCase() == _preferredSubtitleLanguage!.toLowerCase(),
+        );
+        if (subtitles.isNotEmpty) await controller.player.setSubtitleTrack(subtitles.first);
+      }
       if (previousPosition != null && previousPosition > Duration.zero) {
         await controller.seekTo(previousPosition);
       } else {
@@ -316,6 +345,65 @@ class _PlayerScreenState extends State<PlayerScreen> {
         }); _triggerAutoFallback();
       }
     }
+  }
+
+  Future<void> _handleRuntimePlaybackError(
+    MediaKitVideoController controller,
+    String message,
+  ) async {
+    if (!mounted || _controller != controller) return;
+    final position = controller.value.position;
+    if (position > Duration.zero) {
+      _saveProgressSnapshot();
+    }
+    await controller.pause();
+
+    final provider = (_selectedSource?.provider ?? '').toLowerCase();
+    final serverName = (_selectedServer?.name ?? '').toLowerCase();
+    final isRavok = provider == 'ravok' || serverName.contains('ravok');
+    final fallbackUrl = _selectedServer == null
+        ? null
+        : widget.serverRepository.embedUrlForServer(_selectedServer!.id);
+
+    if (isRavok && fallbackUrl != null && fallbackUrl.isNotEmpty) {
+      _openEmbedFallback(fallbackUrl);
+      return;
+    }
+
+    if (!_tryFallbackServer('Playback error: $message')) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = 'Playback failed: $message';
+      });
+    }
+  }
+
+  void _selectAudioTrack(mk.AudioTrack track) {
+    if (track.id == 'auto') {
+      _preferredAudioLanguage = null;
+    } else {
+      _preferredAudioLanguage = track.language;
+    }
+    final player = _controller?.player;
+    if (player != null) unawaited(player.setAudioTrack(track));
+    if (mounted) setState(() {});
+  }
+
+  void _selectSubtitleTrack(mk.SubtitleTrack track) {
+    if (track.id == 'no') {
+      _subtitlesDisabled = true;
+      _preferredSubtitleLanguage = null;
+    } else if (track.id == 'auto') {
+      _subtitlesDisabled = false;
+      _preferredSubtitleLanguage = null;
+    } else {
+      _subtitlesDisabled = false;
+      _preferredSubtitleLanguage = track.language;
+    }
+    final player = _controller?.player;
+    if (player != null) unawaited(player.setSubtitleTrack(track));
+    if (mounted) setState(() {});
   }
 
   void _openEmbedFallback(String rawUrl) {
@@ -471,14 +559,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
             subtitleTracks: _controller?.player.state.tracks.subtitle ?? const [],
             selectedAudioTrackId: _controller?.player.state.track.audio.id,
             selectedSubtitleTrackId: _controller?.player.state.track.subtitle.id,
-            onAudioTrackSelected: (track) {
-              final player = _controller?.player;
-              if (player != null) unawaited(player.setAudioTrack(track));
-            },
-            onSubtitleTrackSelected: (track) {
-              final player = _controller?.player;
-              if (player != null) unawaited(player.setSubtitleTrack(track));
-            },
+            onAudioTrackSelected: _selectAudioTrack,
+            onSubtitleTrackSelected: _selectSubtitleTrack,
             onEpisodeSelected: (index) {
               Navigator.of(sheetContext).pop();
               _saveProgressSnapshot();
@@ -1256,14 +1338,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 subtitleTracks: _controller?.player.state.tracks.subtitle ?? const [],
                 selectedAudioTrackId: _controller?.player.state.track.audio.id,
                 selectedSubtitleTrackId: _controller?.player.state.track.subtitle.id,
-                onAudioTrackSelected: (track) {
-                  final player = _controller?.player;
-                  if (player != null) unawaited(player.setAudioTrack(track));
-                },
-                onSubtitleTrackSelected: (track) {
-                  final player = _controller?.player;
-                  if (player != null) unawaited(player.setSubtitleTrack(track));
-                },
+                onAudioTrackSelected: _selectAudioTrack,
+                onSubtitleTrackSelected: _selectSubtitleTrack,
                 onEpisodeSelected: (idx) {
                   setState(() {
                     _showSideSheet = false;
