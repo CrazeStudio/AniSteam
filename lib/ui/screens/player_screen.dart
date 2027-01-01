@@ -7,6 +7,7 @@ import 'package:media_kit_video/media_kit_video.dart';
 import 'package:media_kit/media_kit.dart' as mk;
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
+import 'package:screen_brightness/screen_brightness.dart';
 import '../../core/models/anime_models.dart';
 import '../../core/player/media_kit_video_controller.dart';
 import '../../core/api/playback_quality_resolver.dart';
@@ -50,6 +51,15 @@ class _PlayerScreenState extends State<PlayerScreen> {
   String? _preferredAudioLanguage;
   String? _preferredSubtitleLanguage;
   bool _subtitlesDisabled = false;
+  double _brightnessLevel = 0.75;
+  double _volumeLevel = 1.0;
+  int _skipSeconds = 10;
+  int _gestureSide = 0;
+  double _gestureAccumDx = 0;
+  Duration? _scrubStartPosition;
+  Duration? _scrubPreviewPosition;
+  String? _levelHudLabel;
+  Timer? _levelHudTimer;
 
   bool _loading = true;
   bool _showControls = true;
@@ -89,6 +99,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
   void initState() {
     super.initState();
     _episodeIndex = widget.initialIndex.clamp(0, widget.episodes.length - 1);
+    _skipSeconds = widget.library.defaultSkipSeconds;
+    unawaited(_loadApplicationBrightness());
     if (widget.library.keepScreenAwake) WakelockPlus.enable();
     _loadEpisode();
   }
@@ -98,6 +110,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _hideTimer?.cancel();
     _progressTimer?.cancel();
     _rippleTimer?.cancel();
+    _levelHudTimer?.cancel();
     _playerErrorSubscription?.cancel();
     _saveProgressSnapshot();
     _controller?.removeListener(_handleControllerTick);
@@ -292,6 +305,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
         return;
       }
       await controller.setPlaybackSpeed(_playbackSpeed);
+      await controller.player.setVolume(_volumeLevel * 100);
       if (_preferredAudioLanguage != null) {
         final audio = controller.player.state.tracks.audio.where(
           (track) => track.language?.toLowerCase() == _preferredAudioLanguage!.toLowerCase(),
@@ -345,6 +359,56 @@ class _PlayerScreenState extends State<PlayerScreen> {
         }); _triggerAutoFallback();
       }
     }
+  }
+
+  Future<void> _loadApplicationBrightness() async {
+    try {
+      final value = await ScreenBrightness.instance.application;
+      if (mounted) setState(() => _brightnessLevel = value.clamp(0.05, 1.0));
+    } catch (_) {}
+  }
+
+  void _setBrightness(double value) {
+    final next = value.clamp(0.05, 1.0).toDouble();
+    setState(() {
+      _brightnessLevel = next;
+      _levelHudLabel = 'Brightness ${(next * 100).round()}%';
+    });
+    unawaited(ScreenBrightness.instance.setApplicationScreenBrightness(next));
+    _scheduleLevelHudHide();
+  }
+
+  void _setVolume(double value) {
+    final next = value.clamp(0.0, 1.0).toDouble();
+    setState(() {
+      _volumeLevel = next;
+      _levelHudLabel = 'Volume ${(next * 100).round()}%';
+    });
+    final player = _controller?.player;
+    if (player != null) unawaited(player.setVolume(next * 100));
+    _scheduleLevelHudHide();
+  }
+
+  void _scheduleLevelHudHide() {
+    _levelHudTimer?.cancel();
+    _levelHudTimer = Timer(const Duration(milliseconds: 1100), () {
+      if (mounted) setState(() => _levelHudLabel = null);
+    });
+  }
+
+  void _setSkipSeconds(int value) {
+    setState(() => _skipSeconds = value);
+    unawaited(widget.library.setDefaultSkipSeconds(value));
+  }
+
+  void _setFitMode(String mode) {
+    setState(() {
+      _fitMode = switch (mode) {
+        'Fill' => _VideoFitMode.fill,
+        '16:9' => _VideoFitMode.wide16x9,
+        _ => _VideoFitMode.fit,
+      };
+    });
   }
 
   Future<void> _handleRuntimePlaybackError(
@@ -570,7 +634,27 @@ class _PlayerScreenState extends State<PlayerScreen> {
             selectedSubtitleTrackId: _controller?.player.state.track.subtitle.id,
             onAudioTrackSelected: _selectAudioTrack,
             onSubtitleTrackSelected: _selectSubtitleTrack,
-            onEpisodeSelected: (index) {
+
+            brightness: _brightnessLevel,
+
+            volume: _volumeLevel,
+
+            skipSeconds: _skipSeconds,
+
+            fitMode: _fitLabel,
+
+            autoPlay: widget.library.autoplayNext,
+
+            onBrightnessChanged: _setBrightness,
+
+            onVolumeChanged: _setVolume,
+
+            onSkipSecondsChanged: _setSkipSeconds,
+
+            onFitModeChanged: _setFitMode,
+
+            onAutoPlayChanged: (value) => unawaited(widget.library.setAutoplayNext(value)),
+             onEpisodeSelected: (index) {
               Navigator.of(sheetContext).pop();
               _saveProgressSnapshot();
               setState(() => _episodeIndex = index);
@@ -647,6 +731,16 @@ class _PlayerScreenState extends State<PlayerScreen> {
   void _exitFullscreenSystemUi() {
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+  }
+
+  String _formatPlayerTime(Duration duration) {
+    final seconds = duration.inSeconds;
+    final hours = seconds ~/ 3600;
+    final minutes = (seconds % 3600) ~/ 60;
+    final remainder = seconds % 60;
+    final mm = minutes.toString().padLeft(2, '0');
+    final ss = remainder.toString().padLeft(2, '0');
+    return hours > 0 ? '${hours}:${mm}:${ss}' : '${mm}:${ss}';
   }
 
   Widget _buildBackdrop() {
@@ -845,7 +939,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final ep = widget.episodes[_episodeIndex];
     final controller = _controller;
     final initialized = controller != null && controller.value.isInitialized;
-    final skipSeconds = widget.library.defaultSkipSeconds;
+    final skipSeconds = _skipSeconds;
     final skipDur = Duration(seconds: skipSeconds);
 
     return Scaffold(
@@ -853,7 +947,51 @@ class _PlayerScreenState extends State<PlayerScreen> {
       body: LayoutBuilder(
         builder: (context, constraints) {
           final portraitMode = constraints.maxHeight >= constraints.maxWidth;
-          final stage = Stack(
+          final stage = GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onVerticalDragStart: _isFullscreen && !_isLocked && !_showEmbedFallback
+          ? (details) {
+              final width = constraints.maxWidth;
+              _gestureSide = details.localPosition.dx < width * 0.5 ? -1 : 1;
+            }
+          : null,
+      onVerticalDragUpdate: _isFullscreen && !_isLocked && !_showEmbedFallback
+          ? (details) {
+              final delta = -details.delta.dy / (constraints.maxHeight * 0.72).clamp(1.0, double.infinity);
+              if (_gestureSide < 0) _setBrightness(_brightnessLevel + delta);
+              if (_gestureSide > 0) _setVolume(_volumeLevel + delta);
+            }
+          : null,
+      onHorizontalDragStart: !_isLocked && !_showEmbedFallback
+          ? (_) {
+              _scrubStartPosition = _controller?.value.position ?? Duration.zero;
+              _scrubPreviewPosition = _scrubStartPosition;
+              _gestureAccumDx = 0;
+            }
+          : null,
+      onHorizontalDragUpdate: !_isLocked && !_showEmbedFallback
+          ? (details) {
+              final controller = _controller;
+              if (controller == null || controller.value.duration <= Duration.zero) return;
+              _gestureAccumDx += details.delta.dx;
+              final deltaMs = (_gestureAccumDx / constraints.maxWidth * 90000).round();
+              final durationMs = controller.value.duration.inMilliseconds;
+              final startMs = (_scrubStartPosition ?? Duration.zero).inMilliseconds;
+              final targetMs = (startMs + deltaMs).clamp(0, durationMs);
+              setState(() => _scrubPreviewPosition = Duration(milliseconds: targetMs));
+            }
+          : null,
+      onHorizontalDragEnd: !_isLocked && !_showEmbedFallback
+          ? (_) {
+              final target = _scrubPreviewPosition;
+              if (target != null) _controller?.seekTo(target);
+              setState(() {
+                _scrubPreviewPosition = null;
+                _scrubStartPosition = null;
+              });
+            }
+          : null,
+      child: Stack(
         fit: StackFit.expand,
         children: [
           // Always render blurred poster/banner backdrop for zero black flash
@@ -1104,6 +1242,26 @@ class _PlayerScreenState extends State<PlayerScreen> {
               ),
             ),
 
+          if (_levelHudLabel != null || _scrubPreviewPosition != null)
+            Center(
+              child: IgnorePointer(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.72),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: AppTheme.primary.withValues(alpha: 0.6)),
+                  ),
+                  child: Text(
+                    _scrubPreviewPosition != null
+                        ? '${_formatPlayerTime(_scrubPreviewPosition!)}'
+                        : _levelHudLabel ?? '',
+                    style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ),
+            ),
+
           // Frosted glass live stage loading pill
           if (_loading)
             Center(
@@ -1314,6 +1472,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
               onOpenServersSheet: () => _openSideSheet(1),
               onOpenQuality: () => _openSideSheet(2),
               onOpenLanguage: () => _openSideSheet(3),
+              onOpenSettings: () => _openSideSheet(4),
               onCycleSpeed: _cycleSpeed,
               onCycleFit: _cycleFit,
               onLockControls: () {
@@ -1352,7 +1511,27 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 selectedSubtitleTrackId: _controller?.player.state.track.subtitle.id,
                 onAudioTrackSelected: _selectAudioTrack,
                 onSubtitleTrackSelected: _selectSubtitleTrack,
-                onEpisodeSelected: (idx) {
+
+                brightness: _brightnessLevel,
+
+                volume: _volumeLevel,
+
+                skipSeconds: _skipSeconds,
+
+                fitMode: _fitLabel,
+
+                autoPlay: widget.library.autoplayNext,
+
+                onBrightnessChanged: _setBrightness,
+
+                onVolumeChanged: _setVolume,
+
+                onSkipSecondsChanged: _setSkipSeconds,
+
+                onFitModeChanged: _setFitMode,
+
+                onAutoPlayChanged: (value) => unawaited(widget.library.setAutoplayNext(value)),
+                 onEpisodeSelected: (idx) {
                   setState(() {
                     _showSideSheet = false;
                     _episodeIndex = idx;
@@ -1375,7 +1554,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
               ),
             ),
         ],
-      );
+      ),
+    );
           if (!portraitMode) return stage;
           return ColoredBox(
             color: AppTheme.bg,
