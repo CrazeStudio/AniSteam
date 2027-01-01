@@ -48,7 +48,7 @@ class _PlayerSideSheetState extends State<PlayerSideSheet> {
   void didUpdateWidget(covariant PlayerSideSheet oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.initialTab != widget.initialTab) {
-      _tab = widget.initialTab.clamp(0, 2);
+      _tab = widget.initialTab.clamp(0, 3);
     }
   }
 
