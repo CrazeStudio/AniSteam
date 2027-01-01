@@ -23,10 +23,9 @@ class PlaybackQualityResolver {
     final safeHeaders = HeaderValidator.sanitize(serverHeaders);
 
     if (ProviderPlaybackResolver.isAbyssHost(cleanUrl)) {
-      try {
-        final abyssSources = await AbyssProxy.resolveAbyss(cleanUrl, client: client);
-        if (abyssSources.isNotEmpty) return abyssSources;
-      } catch (_) {}
+      final abyssSources = await AbyssProxy.resolveAbyss(cleanUrl, client: client);
+      if (abyssSources.isNotEmpty) return abyssSources;
+      throw StateError('Abyss extraction returned no playable sources.');
     }
 
     final primary = await ProviderPlaybackResolver.resolveUrl(
