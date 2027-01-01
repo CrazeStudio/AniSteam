@@ -18,6 +18,9 @@ class PlayerSideSheet extends StatefulWidget {
     required this.onSourceSelected,
     required this.onClose,
     this.initialTab = 0,
+    this.videoTracks = const [],
+    this.selectedVideoTrackId,
+    this.onVideoTrackSelected,
     this.audioTracks = const [],
     this.subtitleTracks = const [],
     this.selectedAudioTrackId,
@@ -37,6 +40,9 @@ class PlayerSideSheet extends StatefulWidget {
   final ValueChanged<PlaybackSource> onSourceSelected;
   final VoidCallback onClose;
   final int initialTab;
+  final List<mk.VideoTrack> videoTracks;
+  final String? selectedVideoTrackId;
+  final ValueChanged<mk.VideoTrack>? onVideoTrackSelected;
   final List<mk.AudioTrack> audioTracks;
   final List<mk.SubtitleTrack> subtitleTracks;
   final String? selectedAudioTrackId;
@@ -559,6 +565,27 @@ class _PlayerSideSheetState extends State<PlayerSideSheet> {
           if (i > 0) const SizedBox(height: 6),
           _buildQualityCard(widget.sources[i]),
         ],
+        if (widget.videoTracks.where((track) => track.id != 'auto' && track.id != 'no').length > 1) ...[
+          const SizedBox(height: 18),
+          _trackSectionTitle('VIDEO RENDITION'),
+          _trackOption(
+            title: 'Auto (adaptive)',
+            subtitle: 'Let the player choose the video rendition',
+            selected: widget.selectedVideoTrackId == 'auto',
+            onTap: () => widget.onVideoTrackSelected?.call(mk.VideoTrack.auto()),
+          ),
+          for (final track in widget.videoTracks.where((track) => track.id != 'auto' && track.id != 'no'))
+            _trackOption(
+              title: _videoTrackLabel(track),
+              subtitle: [
+                if (track.codec?.isNotEmpty == true) track.codec!,
+                if (track.fps != null && track.fps! > 0) '${track.fps!.toStringAsFixed(0)} FPS',
+                if (track.bitrate != null && track.bitrate! > 0) '${(track.bitrate! / 1000000).toStringAsFixed(1)} Mbps',
+              ].join(' · '),
+              selected: widget.selectedVideoTrackId == track.id,
+              onTap: () => widget.onVideoTrackSelected?.call(track),
+            ),
+        ],
         if (onlyAuto) ...[
           const SizedBox(height: 12),
           Container(
@@ -593,6 +620,16 @@ class _PlayerSideSheetState extends State<PlayerSideSheet> {
         ],
       ],
     );
+  }
+
+  String _videoTrackLabel(mk.VideoTrack track) {
+    final width = track.w ?? 0;
+    final height = track.h ?? 0;
+    if (width > 0 && height > 0) return '${width}×${height}';
+    if (height > 0) return '${height}p';
+    return track.title?.trim().isNotEmpty == true
+        ? track.title!.trim()
+        : 'Video track ${track.id}';
   }
 
   Widget _buildQualityCard(PlaybackSource src) {
