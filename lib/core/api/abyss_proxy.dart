@@ -390,12 +390,11 @@ class AbyssProxy {
       final match = _datasRegex.firstMatch(html);
       if (match == null) throw const FormatException('Abyss page did not expose its datas metadata declaration.');
 
-      final encoded = match.group(1)?.replaceAll(RegExp(r'\\s+'), '');
+      final encoded = match.group(1)?.replaceAll(RegExp(r'\s+'), '');
       if (encoded == null || encoded.isEmpty) throw const FormatException('Abyss metadata declaration was empty.');
 
-      final envelopeJson = latin1.decode(
-        base64Decode(encoded.replaceAll(RegExp(r'\s+'), '')),
-      );
+      final paddedEncoded = encoded.padRight((encoded.length + 3) ~/ 4 * 4, '=');
+      final envelopeJson = latin1.decode(base64Decode(paddedEncoded));
       final envelope = jsonDecode(envelopeJson);
       if (envelope is! Map<String, dynamic>) throw const FormatException('Abyss metadata envelope was not a JSON object.');
 
