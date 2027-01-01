@@ -699,6 +699,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
             autoPlay: widget.library.autoplayNext,
 
+
+            embedMode: _showEmbedFallback,
+
             onBrightnessChanged: _setBrightness,
 
             onVolumeChanged: _setVolume,
@@ -1627,6 +1630,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 fitMode: _fitLabel,
 
                 autoPlay: widget.library.autoplayNext,
+
+
+                embedMode: _showEmbedFallback,
 
                 onBrightnessChanged: _setBrightness,
 
