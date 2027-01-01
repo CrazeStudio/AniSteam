@@ -313,7 +313,7 @@ class PlayerControls extends StatelessWidget {
     );
   }
 
-  double _maxBufferedMs(VideoPlayerValue value) {
+  double _maxBufferedMs(MediaPlayerValue value) {
     if (value.buffered.isEmpty) return 0;
     return value.buffered
         .map((range) => range.end.inMilliseconds.toDouble())
