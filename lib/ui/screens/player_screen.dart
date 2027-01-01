@@ -400,9 +400,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
       final fallbackUrl = _selectedServer == null
           ? null
           : widget.serverRepository.embedUrlForServer(_selectedServer!.id);
-      if ((provider == 'ravok' || provider == 'abyss' || provider.contains('vidout')) &&
-          fallbackUrl != null &&
-          fallbackUrl.isNotEmpty) {
+      final isRavok = provider == 'ravok' ||
+          (_selectedServer?.name.toLowerCase().contains('ravok') ?? false);
+      if (isRavok && fallbackUrl != null && fallbackUrl.isNotEmpty) {
         _openEmbedFallback(fallbackUrl);
         return;
       }
