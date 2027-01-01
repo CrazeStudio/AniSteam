@@ -91,6 +91,7 @@ void main() {
 
   group('AbyssProxy', () {
     test('extracts native MP4 sources from player.abyssplayer.com URLs', () async {
+      addTearDown(AbyssProxy.shutdown);
       const videoId = 'dqvi26UZ6';
       const userId = 'user-42';
       const slug = 'sample-video';
