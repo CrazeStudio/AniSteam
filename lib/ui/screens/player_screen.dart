@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:ui';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
@@ -8,6 +9,7 @@ import 'package:media_kit/media_kit.dart' as mk;
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:screen_brightness/screen_brightness.dart';
+import 'package:floating/floating.dart';
 import '../../core/models/anime_models.dart';
 import '../../core/player/media_kit_video_controller.dart';
 import '../../core/api/playback_quality_resolver.dart';
@@ -51,6 +53,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   String? _preferredAudioLanguage;
   String? _preferredSubtitleLanguage;
   bool _subtitlesDisabled = false;
+  final Floating _floatingPip = Floating();
   double _brightnessLevel = 0.75;
   double _volumeLevel = 1.0;
   int _skipSeconds = 10;
@@ -411,6 +414,28 @@ class _PlayerScreenState extends State<PlayerScreen> {
           _loading = false;
           _error = 'Playback failed: $e';
         }); _triggerAutoFallback();
+      }
+    }
+  }
+
+  Future<void> _enterPictureInPicture() async {
+    if (!Platform.isAndroid) return;
+    try {
+      final available = await _floatingPip.isPipAvailable;
+      if (!available) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Picture-in-picture is not available on this device.')),
+          );
+        }
+        return;
+      }
+      await _floatingPip.enable(ImmediatePiP());
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not enter picture-in-picture: $error')),
+        );
       }
     }
   }
@@ -1585,6 +1610,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
               onOpenQuality: () => _openSideSheet(2),
               onOpenLanguage: () => _openSideSheet(3),
               onOpenSettings: () => _openSideSheet(4),
+              onOpenPip: Platform.isAndroid ? _enterPictureInPicture : null,
               onCycleSpeed: _cycleSpeed,
               onCycleFit: _cycleFit,
               onLockControls: () {
