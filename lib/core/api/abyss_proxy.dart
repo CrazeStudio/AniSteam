@@ -103,7 +103,7 @@ class AbyssProxy {
     final segments = uri.pathSegments.where((s) => s.isNotEmpty).toList();
     String? candidate;
 
-    if (host.contains('abyssplayer')) {
+    if (host == 'player.abyssplayer.com') {
       candidate = segments.isNotEmpty ? segments.first : uri.queryParameters['v'];
     } else if (host == 'short.ink' || host == 'www.short.ink') {
       candidate = segments.isNotEmpty ? segments.last : uri.queryParameters['v'];
@@ -167,7 +167,9 @@ class AbyssProxy {
   }
 
   static Future<void> _handleRequest(HttpRequest request) async {
-    final response = request.response; response.bufferOutput = false;
+    final response = request.response;
+    response.bufferOutput = false;
+    var responseStarted = false;
     try {
       if (request.method != 'GET' && request.method != 'HEAD') {
         response.statusCode = HttpStatus.methodNotAllowed;
@@ -269,26 +271,38 @@ class AbyssProxy {
         final fragmentIndex = currentOffset ~/ chunkSize;
         final chunkBytes = await _fetchChunk(videoId, qualityIndex, quality, fragmentIndex);
         if (chunkBytes == null || chunkBytes.isEmpty) {
-          break;
+          throw HttpException('Abyss CDN returned an incomplete fragment at index $fragmentIndex.');
         }
 
         final chunkStartByte = fragmentIndex * chunkSize;
         final sliceStart = currentOffset - chunkStartByte;
         if (sliceStart >= chunkBytes.length) {
-          break;
+          throw HttpException('Abyss fragment $fragmentIndex does not contain the requested byte offset.');
         }
 
         final remaining = end - currentOffset + 1;
         final available = chunkBytes.length - sliceStart;
         final bytesToWrite = remaining < available ? remaining : available;
 
-        response.add(chunkBytes.sublist(sliceStart, sliceStart + bytesToWrite)); await response.flush();
+        if (bytesToWrite <= 0) {
+          throw HttpException('Abyss proxy could not advance the requested byte range.');
+        }
+        responseStarted = true;
+        response.add(chunkBytes.sublist(sliceStart, sliceStart + bytesToWrite));
+        await response.flush();
         currentOffset += bytesToWrite;
       }
 
       await response.close();
-    } catch (_) {
+    } catch (error) {
       try {
+        if (!responseStarted) {
+          response.statusCode = HttpStatus.badGateway;
+          response.headers.remove(HttpHeaders.contentLengthHeader);
+          response.write('Abyss stream error: $error');
+        } else {
+          response.addError(error);
+        }
         await response.close();
       } catch (_) {}
     }
@@ -369,15 +383,15 @@ class AbyssProxy {
           .timeout(const Duration(seconds: 15));
 
       if (resp.statusCode < 200 || resp.statusCode >= 300) {
-        return const [];
+        throw HttpException('Abyss metadata endpoint returned HTTP ${resp.statusCode}.', uri: cdnUri);
       }
 
       final html = _unescapeHtml(resp.body);
       final match = _datasRegex.firstMatch(html);
-      if (match == null) return const [];
+      if (match == null) throw const FormatException('Abyss page did not expose its datas metadata declaration.');
 
-      final encoded = match.group(1);
-      if (encoded == null || encoded.isEmpty) return const [];
+      final encoded = match.group(1)?.replaceAll(RegExp(r'\\s+'), '');
+      if (encoded == null || encoded.isEmpty) throw const FormatException('Abyss metadata declaration was empty.');
 
       final envelopeJson = latin1.decode(
         base64Decode(encoded.replaceAll(RegExp(r'\s+'), '')),
