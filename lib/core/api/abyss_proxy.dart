@@ -42,7 +42,7 @@ class AbyssProxy {
   static final RegExp _validVideoId = RegExp(r'^[A-Za-z0-9_-]{3,128}$');
   static final RegExp _validSub = RegExp(r'^[A-Za-z0-9-]+$');
   static final RegExp _datasRegex =
-      RegExp(r"""const\s+datas\s*=\s*["']([^"']+)["']""");
+      RegExp(r"""(?:const|let|var)\s+datas\s*=\s*["']([^"']+)["']""");
 
   static HttpServer? _server;
   static Future<HttpServer>? _starting;
