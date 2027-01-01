@@ -234,7 +234,7 @@ int _fallbackEpisodeExtra = 0;
       }
     }
 
-    final extracted = await SmartStreamExtractor.extract(candidate.bestEmbedUrl)
+    if (candidate.provider.toLowerCase().contains('vidout') || candidate.bestEmbedUrl.toLowerCase().contains('vidout')) { if (mounted) setState(() => _extractingProvider = null); await openEmbed(); return; } final extracted = await SmartStreamExtractor.extract(candidate.bestEmbedUrl)
         .timeout(const Duration(seconds: 9), onTimeout: () => const []);
 
     if (!mounted) return;
