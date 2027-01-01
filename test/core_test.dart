@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:typed_data';
+import 'package:anisteam/core/api/abyss_proxy.dart';
 import 'package:anisteam/core/api/provider_playback_resolver.dart';
 import 'package:anisteam/core/config/api_config.dart';
 import 'package:anisteam/core/models/anime_models.dart';
@@ -82,6 +85,83 @@ void main() {
       expect(source.format, StreamFormat.hls);
       expect(source.url, 'https://play.ravok.buzz/media/master.m3u8');
       expect(source.headers['Referer'], 'https://play.ravok.buzz/video/abc12345');
+    });
+  });
+
+
+  group('AbyssProxy', () {
+    test('extracts native MP4 sources from player.abyssplayer.com URLs', () async {
+      const videoId = 'dqvi26UZ6';
+      const userId = 'user-42';
+      const slug = 'sample-video';
+      const md5Id = '987654321';
+      final metadata = jsonEncode({
+        'mp4': {
+          'domains': ['edge.abysscdn.com'],
+          'md5_id': md5Id,
+          'sources': [
+            {
+              'label': '720p',
+              'size': 4194304,
+              'res_id': '12',
+              'sub': 'cdn-a',
+            },
+          ],
+        },
+      });
+      final encryptedMedia = AbyssProxy.aesCtrTransform(
+        Uint8List.fromList(utf8.encode(metadata)),
+        AbyssProxy.md5Hex('$userId:$slug:$md5Id'),
+      );
+      final envelope = jsonEncode({
+        'user_id': userId,
+        'slug': slug,
+        'md5_id': md5Id,
+        'media': latin1.decode(encryptedMedia),
+      });
+      final encoded = base64Encode(latin1.encode(envelope)).replaceAll('=', '');
+      var requestedVideoId = '';
+      final client = MockClient((request) async {
+        expect(request.method, 'GET');
+        expect(request.url.host, 'abysscdn.com');
+        requestedVideoId = request.url.queryParameters['v'] ?? '';
+        expect(request.headers['Referer'], 'https://player.abyssplayer.com/$videoId');
+        return http.Response(
+          '<script>let datas = "$encoded";</script>',
+          200,
+          request: request,
+        );
+      });
+
+      final sources = await AbyssProxy.resolveAbyss(
+        'https://player.abyssplayer.com/$videoId',
+        client: client,
+      );
+
+      expect(requestedVideoId, videoId);
+      expect(sources, hasLength(1));
+      expect(sources.single.provider, 'Abyss');
+      expect(sources.single.quality, '720p');
+      expect(sources.single.format, StreamFormat.mp4);
+      expect(sources.single.isEmbed, isFalse);
+      expect(sources.single.url, startsWith('http://127.0.0.1:'));
+      client.close();
+    });
+
+    test('rejects malformed Abyss metadata instead of returning an empty source list', () async {
+      final client = MockClient((request) async => http.Response(
+            '<script>const somethingElse = "not-player-data";</script>',
+            200,
+            request: request,
+          ));
+      await expectLater(
+        AbyssProxy.resolveAbyss(
+          'https://player.abyssplayer.com/dqvi26UZ6',
+          client: client,
+        ),
+        throwsA(isA<FormatException>()),
+      );
+      client.close();
     });
   });
 
