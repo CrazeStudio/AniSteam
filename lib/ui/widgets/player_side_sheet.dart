@@ -1,6 +1,6 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
-import 'package:media_kit/media_kit.dart';
+import 'package:media_kit/media_kit.dart' as mk;
 import '../../core/models/anime_models.dart';
 import '../theme/app_theme.dart';
 
@@ -37,12 +37,12 @@ class PlayerSideSheet extends StatefulWidget {
   final ValueChanged<PlaybackSource> onSourceSelected;
   final VoidCallback onClose;
   final int initialTab;
-  final List<AudioTrack> audioTracks;
-  final List<SubtitleTrack> subtitleTracks;
+  final List<mk.AudioTrack> audioTracks;
+  final List<mk.SubtitleTrack> subtitleTracks;
   final String? selectedAudioTrackId;
   final String? selectedSubtitleTrackId;
-  final ValueChanged<AudioTrack>? onAudioTrackSelected;
-  final ValueChanged<SubtitleTrack>? onSubtitleTrackSelected;
+  final ValueChanged<mk.AudioTrack>? onAudioTrackSelected;
+  final ValueChanged<mk.SubtitleTrack>? onSubtitleTrackSelected;
 
   @override
   State<PlayerSideSheet> createState() => _PlayerSideSheetState();
@@ -409,7 +409,7 @@ class _PlayerSideSheetState extends State<PlayerSideSheet> {
           title: 'Auto (preferred language)',
           subtitle: 'Let the player choose the audio track',
           selected: widget.selectedAudioTrackId == 'auto',
-          onTap: () => widget.onAudioTrackSelected?.call(AudioTrack.auto()),
+          onTap: () => widget.onAudioTrackSelected?.call(mk.AudioTrack.auto()),
         ),
         if (widget.audioTracks.isEmpty)
           _trackEmpty('No selectable audio tracks were exposed by this stream.')
@@ -427,13 +427,13 @@ class _PlayerSideSheetState extends State<PlayerSideSheet> {
           title: 'Off',
           subtitle: 'Disable subtitles',
           selected: widget.selectedSubtitleTrackId == 'no',
-          onTap: () => widget.onSubtitleTrackSelected?.call(SubtitleTrack.no()),
+          onTap: () => widget.onSubtitleTrackSelected?.call(mk.SubtitleTrack.no()),
         ),
         _trackOption(
           title: 'Auto',
           subtitle: 'Use the stream default',
           selected: widget.selectedSubtitleTrackId == 'auto',
-          onTap: () => widget.onSubtitleTrackSelected?.call(SubtitleTrack.auto()),
+          onTap: () => widget.onSubtitleTrackSelected?.call(mk.SubtitleTrack.auto()),
         ),
         if (widget.subtitleTracks.isEmpty)
           _trackEmpty('No selectable subtitle tracks were exposed by this stream.')
