@@ -63,6 +63,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   Timer? _upNextTimer;
   int _upNextCountdown = 0;
   bool _upNextDismissed = false;
+  bool _showUpNextBanner = false;
 
   bool _loading = true;
   bool _showControls = true;
@@ -128,11 +129,15 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final controller = _controller;
     if (controller == null || !controller.value.isInitialized) return;
     if (_showSideSheet && mounted) setState(() {});
-    if (_autoAdvancing || !widget.library.autoplayNext) return;
     final hasNext = _episodeIndex < widget.episodes.length - 1;
     if (!hasNext) return;
     final duration = controller.value.duration;
     final position = controller.value.position;
+    if (duration > Duration.zero && duration - position <= const Duration(seconds: 20) &&
+        !_showUpNextBanner && !_upNextDismissed) {
+      setState(() => _showUpNextBanner = true);
+    }
+    if (_autoAdvancing || !widget.library.autoplayNext) return;
     if (duration > const Duration(seconds: 5) &&
         position >= duration - const Duration(milliseconds: 500)) {
       _startUpNextCountdown();
@@ -178,6 +183,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _upNextTimer = null;
     setState(() {
       _upNextDismissed = true;
+      _showUpNextBanner = false;
       _upNextCountdown = 0;
     });
   }
@@ -189,6 +195,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _upNextTimer?.cancel();
     _upNextCountdown = 0;
     _upNextDismissed = false;
+    _showUpNextBanner = false;
     setState(() {
       _loading = true;
       _statusText = 'Loading servers...';
@@ -991,7 +998,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final hasNextEpisode = _episodeIndex < widget.episodes.length - 1;
     final remaining = initialized ? controller.value.duration - controller.value.position : Duration.zero;
     final showUpNext = initialized && hasNextEpisode && !_upNextDismissed &&
-        !_showEmbedFallback && (remaining <= const Duration(seconds: 20) || _upNextCountdown > 0);
+        !_showEmbedFallback && (_showUpNextBanner || _upNextCountdown > 0);
 
     return Scaffold(
       backgroundColor: AppTheme.bg,
