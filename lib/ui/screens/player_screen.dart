@@ -411,7 +411,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   Future<void> _loadApplicationBrightness() async {
     try {
       final value = await ScreenBrightness.instance.application;
-      if (mounted) setState(() => _brightnessLevel = value.clamp(0.05, 1.0));
+      if (mounted) setState(() => _brightnessLevel = value.clamp(0.05, 1.0).toDouble());
     } catch (_) {}
   }
 
@@ -1028,7 +1028,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
               final deltaMs = (_gestureAccumDx / constraints.maxWidth * 90000).round();
               final durationMs = controller.value.duration.inMilliseconds;
               final startMs = (_scrubStartPosition ?? Duration.zero).inMilliseconds;
-              final targetMs = (startMs + deltaMs).clamp(0, durationMs);
+              final targetMs = (startMs + deltaMs).clamp(0, durationMs).toInt();
               setState(() => _scrubPreviewPosition = Duration(milliseconds: targetMs));
             }
           : null,
