@@ -3,7 +3,6 @@ import 'dart:ui';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
@@ -468,6 +467,18 @@ class _PlayerScreenState extends State<PlayerScreen> {
             selectedServer: _selectedServer,
             sources: _sources,
             selectedSource: _selectedSource,
+            audioTracks: _controller?.player.state.tracks.audio ?? const [],
+            subtitleTracks: _controller?.player.state.tracks.subtitle ?? const [],
+            selectedAudioTrackId: _controller?.player.state.track.audio.id,
+            selectedSubtitleTrackId: _controller?.player.state.track.subtitle.id,
+            onAudioTrackSelected: (track) {
+              final player = _controller?.player;
+              if (player != null) unawaited(player.setAudioTrack(track));
+            },
+            onSubtitleTrackSelected: (track) {
+              final player = _controller?.player;
+              if (player != null) unawaited(player.setSubtitleTrack(track));
+            },
             onEpisodeSelected: (index) {
               Navigator.of(sheetContext).pop();
               _saveProgressSnapshot();
@@ -1241,18 +1252,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 selectedServer: _selectedServer,
                 sources: _sources,
                 selectedSource: _selectedSource,
-                audioTracks: _controller?.player.state.tracks.audio ?? const [],
-                subtitleTracks: _controller?.player.state.tracks.subtitle ?? const [],
-                selectedAudioTrackId: _controller?.player.state.track.audio.id,
-                selectedSubtitleTrackId: _controller?.player.state.track.subtitle.id,
-                onAudioTrackSelected: (track) {
-                  final player = _controller?.player;
-                  if (player != null) unawaited(player.setAudioTrack(track));
-                },
-                onSubtitleTrackSelected: (track) {
-                  final player = _controller?.player;
-                  if (player != null) unawaited(player.setSubtitleTrack(track));
-                },
                 audioTracks: _controller?.player.state.tracks.audio ?? const [],
                 subtitleTracks: _controller?.player.state.tracks.subtitle ?? const [],
                 selectedAudioTrackId: _controller?.player.state.track.audio.id,
