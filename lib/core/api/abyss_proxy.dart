@@ -298,7 +298,7 @@ class AbyssProxy {
       try {
         if (!responseStarted) {
           response.statusCode = HttpStatus.badGateway;
-          response.headers.remove(HttpHeaders.contentLengthHeader);
+          response.headers.removeAll(HttpHeaders.contentLengthHeader);
           response.write('Abyss stream error: $error');
         } else {
           response.addError(error);
