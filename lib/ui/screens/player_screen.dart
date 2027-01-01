@@ -999,7 +999,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final skipSeconds = _skipSeconds;
     final skipDur = Duration(seconds: skipSeconds);
     final hasNextEpisode = _episodeIndex < widget.episodes.length - 1;
-    final remaining = initialized ? controller.value.duration - controller.value.position : Duration.zero;
     final showUpNext = initialized && hasNextEpisode && !_upNextDismissed &&
         !_showEmbedFallback && (_showUpNextBanner || _upNextCountdown > 0);
 
