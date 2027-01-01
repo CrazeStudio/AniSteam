@@ -641,15 +641,21 @@ class _PlayerScreenState extends State<PlayerScreen> {
           const SizedBox(height: 5),
           Text(episode.displayTitle, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppTheme.textSecondary, fontSize: 13, height: 1.35)),
           const SizedBox(height: 18),
-          Row(children: [
-            Expanded(child: _PlayerActionTile(icon: Icons.playlist_play_rounded, title: 'Episodes', subtitle: '${widget.episodes.length} available', onTap: () => _openSideSheet(0))),
-            const SizedBox(width: 9),
-            Expanded(child: _PlayerActionTile(icon: Icons.dns_rounded, title: 'Servers', subtitle: serverName, onTap: () => _openSideSheet(1))),
-            const SizedBox(width: 9),
-            Expanded(child: _PlayerActionTile(icon: Icons.high_quality_rounded, title: 'Quality', subtitle: _selectedSource?.quality ?? 'Auto', onTap: () => _openSideSheet(2))),
-            const SizedBox(width: 9),
-            Expanded(child: _PlayerActionTile(icon: Icons.translate_rounded, title: 'Language', subtitle: _selectedServer?.type.toUpperCase() ?? 'SUB / DUB', onTap: () => _openSideSheet(3))),
-          ]),
+          Column(
+            children: [
+              Row(children: [
+                Expanded(child: _PlayerActionTile(icon: Icons.playlist_play_rounded, title: 'Episodes', subtitle: '${widget.episodes.length} available', onTap: () => _openSideSheet(0))),
+                const SizedBox(width: 9),
+                Expanded(child: _PlayerActionTile(icon: Icons.dns_rounded, title: 'Servers', subtitle: serverName, onTap: () => _openSideSheet(1))),
+              ]),
+              const SizedBox(height: 9),
+              Row(children: [
+                Expanded(child: _PlayerActionTile(icon: Icons.high_quality_rounded, title: 'Quality', subtitle: _selectedSource?.quality ?? 'Auto', onTap: () => _openSideSheet(2))),
+                const SizedBox(width: 9),
+                Expanded(child: _PlayerActionTile(icon: Icons.translate_rounded, title: 'Language', subtitle: _selectedServer?.type.toUpperCase() ?? 'SUB / DUB', onTap: () => _openSideSheet(3))),
+              ]),
+            ],
+          ),
           if (_selectedSource != null) ...[
             const SizedBox(height: 14),
             Container(
