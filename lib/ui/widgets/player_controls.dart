@@ -1,6 +1,6 @@
 import 'dart:ui' show FontFeature;
 import 'package:flutter/material.dart';
-import 'package:video_player/video_player.dart';
+import '../../core/player/media_kit_video_controller.dart';
 import '../theme/app_theme.dart';
 
 class PlayerControls extends StatelessWidget {
@@ -30,7 +30,7 @@ class PlayerControls extends StatelessWidget {
     this.onLockControls,
   });
 
-  final VideoPlayerController controller;
+  final MediaKitVideoController controller;
   final String title;
   final String subtitle;
   final String? serverLabel;
@@ -55,8 +55,8 @@ class PlayerControls extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<VideoPlayerValue>(
-      valueListenable: controller,
+    return ValueListenableBuilder<MediaPlayerValue>(
+      valueListenable: controller.valueListenable,
       builder: (context, value, _) {
         final durationMs = value.duration.inMilliseconds;
         final positionMs = value.position.inMilliseconds
@@ -248,7 +248,7 @@ class PlayerControls extends StatelessWidget {
     );
   }
 
-  Widget _buildTimeline(VideoPlayerValue value, double progress) {
+  Widget _buildTimeline(MediaPlayerValue value, double progress) {
     final buffered = _maxBufferedMs(value);
     final durationMs = value.duration.inMilliseconds;
     return Column(
