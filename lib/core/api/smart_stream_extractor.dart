@@ -90,7 +90,7 @@ class SmartStreamExtractor {
     int maxDepth = 3,
     http.Client? client,
   }) async {
-    final cleanUrl = rawUrl.trim();
+    final trimmed = rawUrl.trim(); final cleanUrl = trimmed.startsWith('//') ? 'https:$trimmed' : trimmed; if (cleanUrl.toLowerCase().contains('vidout')) return const [];
     if (cleanUrl.isEmpty) return const [];
 
     final httpClient = client ?? http.Client();
@@ -370,7 +370,7 @@ class SmartStreamExtractor {
     for (final m in _iframeRegex.allMatches(html)) {
       final raw = m.group(1)?.trim() ?? '';
       if (raw.isEmpty) continue;
-      final resolved = baseUri.resolve(raw);
+      Uri resolved; try { resolved = baseUri.resolve(raw); } catch (_) { continue; }
       if (resolved.scheme != 'https') continue;
       final full = resolved.toString();
       final lower = full.toLowerCase();
