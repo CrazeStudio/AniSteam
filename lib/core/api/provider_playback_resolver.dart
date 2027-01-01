@@ -100,6 +100,20 @@ class ProviderPlaybackResolver {
       );
     }
 
+    final probedFormat = await _probeMediaType(
+      cleanUrl,
+      safeServerHeaders,
+      client: client,
+    );
+    if (probedFormat != null) {
+      return PlaybackSource(
+        url: cleanUrl,
+        format: probedFormat,
+        provider: 'direct',
+        headers: safeServerHeaders,
+      );
+    }
+
     return PlaybackSource(
       url: cleanUrl,
       format: StreamFormat.unknown,
@@ -107,6 +121,44 @@ class ProviderPlaybackResolver {
       isEmbed: true,
       headers: safeServerHeaders,
     );
+  }
+
+  static Future<StreamFormat?> _probeMediaType(
+    String rawUrl,
+    Map<String, String> headers, {
+    http.Client? client,
+  }) async {
+    final uri = Uri.tryParse(rawUrl);
+    if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https') || uri.host.isEmpty) {
+      return null;
+    }
+    final httpClient = client ?? http.Client();
+    final shouldClose = client == null;
+    try {
+      final response = await httpClient.head(
+        uri,
+        headers: HeaderValidator.sanitize({
+          'User-Agent': _defaultUserAgent,
+          'Accept': headers['Accept'] ?? '*/*',
+          ...headers,
+        }),
+      ).timeout(const Duration(seconds: 8));
+      if (response.statusCode < 200 || response.statusCode >= 300) return null;
+      final mime = (response.headers['content-type'] ?? '')
+          .split(';')
+          .first
+          .trim()
+          .toLowerCase();
+      if (mime.contains('mpegurl')) return StreamFormat.hls;
+      if (mime.contains('dash+xml')) return StreamFormat.dash;
+      if (mime == 'video/mp4' || mime == 'application/mp4') return StreamFormat.mp4;
+      if (mime == 'video/webm') return StreamFormat.webm;
+      return null;
+    } catch (_) {
+      return null;
+    } finally {
+      if (shouldClose) httpClient.close();
+    }
   }
 
   /// Resolves Ravok player pages via `POST /player/index.php?data=<videoId>&do=getVideo`.
