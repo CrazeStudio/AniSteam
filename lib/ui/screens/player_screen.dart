@@ -60,6 +60,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
   Duration? _scrubPreviewPosition;
   String? _levelHudLabel;
   Timer? _levelHudTimer;
+  Timer? _upNextTimer;
+  int _upNextCountdown = 0;
+  bool _upNextDismissed = false;
 
   bool _loading = true;
   bool _showControls = true;
@@ -111,6 +114,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _progressTimer?.cancel();
     _rippleTimer?.cancel();
     _levelHudTimer?.cancel();
+    _upNextTimer?.cancel();
     _playerErrorSubscription?.cancel();
     _saveProgressSnapshot();
     _controller?.removeListener(_handleControllerTick);
@@ -130,18 +134,61 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final duration = controller.value.duration;
     final position = controller.value.position;
     if (duration > const Duration(seconds: 5) &&
-        position >= duration - const Duration(seconds: 1)) {
-      _autoAdvancing = true;
-      _saveProgressSnapshot();
-      _episodeIndex++;
-      _loadEpisode();
+        position >= duration - const Duration(milliseconds: 500)) {
+      _startUpNextCountdown();
     }
+  }
+
+  void _startUpNextCountdown() {
+    if (_upNextTimer != null || _autoAdvancing || !widget.library.autoplayNext) return;
+    setState(() => _upNextCountdown = 5);
+    _upNextTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted || !widget.library.autoplayNext || _upNextDismissed) {
+        timer.cancel();
+        _upNextTimer = null;
+        if (mounted) setState(() => _upNextCountdown = 0);
+        return;
+      }
+      if (_upNextCountdown <= 1) {
+        timer.cancel();
+        _upNextTimer = null;
+        _advanceToNextEpisode();
+      } else {
+        setState(() => _upNextCountdown--);
+      }
+    });
+  }
+
+  void _advanceToNextEpisode() {
+    if (_autoAdvancing || _episodeIndex >= widget.episodes.length - 1) return;
+    _autoAdvancing = true;
+    _upNextTimer?.cancel();
+    _upNextTimer = null;
+    _saveProgressSnapshot();
+    setState(() {
+      _upNextCountdown = 0;
+      _episodeIndex++;
+      _showControls = true;
+    });
+    _loadEpisode();
+  }
+
+  void _dismissUpNext() {
+    _upNextTimer?.cancel();
+    _upNextTimer = null;
+    setState(() {
+      _upNextDismissed = true;
+      _upNextCountdown = 0;
+    });
   }
 
   Future<void> _loadEpisode() async {
     final ep = widget.episodes[_episodeIndex];
     _triedServerIds.clear();
     _autoAdvancing = false;
+    _upNextTimer?.cancel();
+    _upNextCountdown = 0;
+    _upNextDismissed = false;
     setState(() {
       _loading = true;
       _statusText = 'Loading servers...';
@@ -941,6 +988,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final initialized = controller != null && controller.value.isInitialized;
     final skipSeconds = _skipSeconds;
     final skipDur = Duration(seconds: skipSeconds);
+    final hasNextEpisode = _episodeIndex < widget.episodes.length - 1;
+    final remaining = initialized ? controller.value.duration - controller.value.position : Duration.zero;
+    final showUpNext = initialized && hasNextEpisode && !_upNextDismissed &&
+        !_showEmbedFallback && (remaining <= const Duration(seconds: 20) || _upNextCountdown > 0);
 
     return Scaffold(
       backgroundColor: AppTheme.bg,
@@ -1034,6 +1085,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
                     ),
                     onWebViewCreated: (controller) {
                       _embedController = controller;
+                    },
+                    onLoadResource: (controller, resource) {
+                      unawaited(_captureProviderMedia(resource.url.toString(), const <String, String>{}));
                     },
                     shouldInterceptRequest: (controller, request) async {
                       if ((request.method ?? 'GET').toUpperCase() == 'GET') {
@@ -1262,6 +1316,55 @@ class _PlayerScreenState extends State<PlayerScreen> {
               ),
             ),
 
+          if (showUpNext)
+            Positioned(
+              left: 18,
+              right: 18,
+              bottom: 82,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                decoration: BoxDecoration(
+                  color: AppTheme.bg.withValues(alpha: 0.94),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: AppTheme.primary.withValues(alpha: 0.5)),
+                  boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.35), blurRadius: 18)],
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.skip_next_rounded, color: AppTheme.primarySoft, size: 22),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            _upNextCountdown > 0 ? 'UP NEXT · STARTING IN $_upNextCountdown' : 'UP NEXT',
+                            style: const TextStyle(color: AppTheme.primarySoft, fontSize: 9, fontWeight: FontWeight.w900, letterSpacing: 1),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            widget.episodes[_episodeIndex + 1].displayTitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: AppTheme.textPrimary, fontSize: 12, fontWeight: FontWeight.w700),
+                          ),
+                        ],
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: _dismissUpNext,
+                      child: const Text('Dismiss'),
+                    ),
+                    FilledButton(
+                      onPressed: _advanceToNextEpisode,
+                      child: const Text('Play'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+
           // Frosted glass live stage loading pill
           if (_loading)
             Center(
@@ -1483,11 +1586,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                   _showSideSheet = false;
                 });
               },
-              onNextEpisode: () {
-                _saveProgressSnapshot();
-                _episodeIndex++;
-                _loadEpisode();
-              },
+              onNextEpisode: _advanceToNextEpisode,
             ),
 
           // Frosted-glass Side Sheet
