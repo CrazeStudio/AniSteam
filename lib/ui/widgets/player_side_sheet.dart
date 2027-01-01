@@ -1,5 +1,6 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:media_kit/media_kit.dart';
 import '../../core/models/anime_models.dart';
 import '../theme/app_theme.dart';
 
@@ -17,6 +18,12 @@ class PlayerSideSheet extends StatefulWidget {
     required this.onSourceSelected,
     required this.onClose,
     this.initialTab = 0,
+    this.audioTracks = const [],
+    this.subtitleTracks = const [],
+    this.selectedAudioTrackId,
+    this.selectedSubtitleTrackId,
+    this.onAudioTrackSelected,
+    this.onSubtitleTrackSelected,
   });
 
   final List<EpisodeItem> episodes;
@@ -30,6 +37,12 @@ class PlayerSideSheet extends StatefulWidget {
   final ValueChanged<PlaybackSource> onSourceSelected;
   final VoidCallback onClose;
   final int initialTab;
+  final List<AudioTrack> audioTracks;
+  final List<SubtitleTrack> subtitleTracks;
+  final String? selectedAudioTrackId;
+  final String? selectedSubtitleTrackId;
+  final ValueChanged<AudioTrack>? onAudioTrackSelected;
+  final ValueChanged<SubtitleTrack>? onSubtitleTrackSelected;
 
   @override
   State<PlayerSideSheet> createState() => _PlayerSideSheetState();
@@ -388,103 +401,134 @@ class _PlayerSideSheetState extends State<PlayerSideSheet> {
   }
 
   Widget _buildLanguages() {
-    final languageServers = widget.servers.where((server) {
-      final type = server.type.trim().toLowerCase();
-      return type == 'sub' || type == 'dub' || type == 'raw' ||
-          type.contains('sub') || type.contains('dub');
-    }).toList(growable: false);
-
-    if (languageServers.isEmpty) {
-      return const Center(
-        child: Padding(
-          padding: EdgeInsets.all(20),
-          child: Text(
-            'This episode has no separate language servers.',
-            textAlign: TextAlign.center,
-            style: TextStyle(color: AppTheme.textSecondary, fontSize: 12.5),
-          ),
-        ),
-      );
-    }
-
-    final categories = <String, List<ServerEntry>>{};
-    for (final server in languageServers) {
-      final category = server.type.trim().toUpperCase();
-      categories.putIfAbsent(category, () => <ServerEntry>[]).add(server);
-    }
-
     return ListView(
-      padding: const EdgeInsets.all(10),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 20),
       children: [
-        for (final entry in categories.entries) ...[
-          Padding(
-            padding: const EdgeInsets.fromLTRB(2, 8, 2, 7),
-            child: Text(
-              entry.key,
-              style: const TextStyle(
-                color: AppTheme.primarySoft,
-                fontSize: 10,
-                fontWeight: FontWeight.w800,
-                letterSpacing: 1,
-              ),
+        _trackSectionTitle('AUDIO LANGUAGE'),
+        _trackOption(
+          title: 'Auto (preferred language)',
+          subtitle: 'Let the player choose the audio track',
+          selected: widget.selectedAudioTrackId == 'auto',
+          onTap: () => widget.onAudioTrackSelected?.call(AudioTrack.auto()),
+        ),
+        if (widget.audioTracks.isEmpty)
+          _trackEmpty('No selectable audio tracks were exposed by this stream.')
+        else
+          for (final track in widget.audioTracks)
+            _trackOption(
+              title: _trackLabel(track.title, track.language, 'Audio'),
+              subtitle: track.language ?? 'Audio track · ID ${track.id}',
+              selected: widget.selectedAudioTrackId == track.id,
+              onTap: () => widget.onAudioTrackSelected?.call(track),
             ),
-          ),
-          for (final server in entry.value) ...[
-            _languageServerCard(server),
-            const SizedBox(height: 6),
-          ],
-        ],
+        const SizedBox(height: 18),
+        _trackSectionTitle('SUBTITLES'),
+        _trackOption(
+          title: 'Off',
+          subtitle: 'Disable subtitles',
+          selected: widget.selectedSubtitleTrackId == 'no',
+          onTap: () => widget.onSubtitleTrackSelected?.call(SubtitleTrack.no()),
+        ),
+        _trackOption(
+          title: 'Auto',
+          subtitle: 'Use the stream default',
+          selected: widget.selectedSubtitleTrackId == 'auto',
+          onTap: () => widget.onSubtitleTrackSelected?.call(SubtitleTrack.auto()),
+        ),
+        if (widget.subtitleTracks.isEmpty)
+          _trackEmpty('No selectable subtitle tracks were exposed by this stream.')
+        else
+          for (final track in widget.subtitleTracks)
+            _trackOption(
+              title: _trackLabel(track.title, track.language, 'Subtitle'),
+              subtitle: track.language ?? 'Subtitle track · ID ${track.id}',
+              selected: widget.selectedSubtitleTrackId == track.id,
+              onTap: () => widget.onSubtitleTrackSelected?.call(track),
+            ),
       ],
     );
   }
 
-  Widget _languageServerCard(ServerEntry server) {
-    final active = widget.selectedServer?.id == server.id &&
-        widget.selectedServer?.category == server.category;
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: () => widget.onServerSelected(server),
+  String _trackLabel(String? title, String? language, String fallback) {
+    final cleanTitle = title?.trim() ?? '';
+    final cleanLanguage = language?.trim() ?? '';
+    if (cleanTitle.isNotEmpty && cleanLanguage.isNotEmpty &&
+        cleanTitle.toLowerCase() != cleanLanguage.toLowerCase()) {
+      return '$cleanLanguage · $cleanTitle';
+    }
+    if (cleanLanguage.isNotEmpty) return cleanLanguage;
+    if (cleanTitle.isNotEmpty) return cleanTitle;
+    return fallback;
+  }
+
+  Widget _trackSectionTitle(String title) => Padding(
+    padding: const EdgeInsets.fromLTRB(2, 10, 2, 7),
+    child: Text(
+      title,
+      style: const TextStyle(
+        color: AppTheme.primarySoft,
+        fontSize: 10,
+        fontWeight: FontWeight.w800,
+        letterSpacing: 1,
+      ),
+    ),
+  );
+
+  Widget _trackEmpty(String message) => Padding(
+    padding: const EdgeInsets.fromLTRB(4, 7, 4, 12),
+    child: Text(
+      message,
+      style: const TextStyle(color: AppTheme.textSecondary, fontSize: 12),
+    ),
+  );
+
+  Widget _trackOption({
+    required String title,
+    required String subtitle,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Material(
+        color: selected
+            ? AppTheme.primary.withValues(alpha: 0.18)
+            : AppTheme.surface.withValues(alpha: 0.42),
         borderRadius: BorderRadius.circular(12),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-          decoration: BoxDecoration(
-            color: active
-                ? AppTheme.primary.withValues(alpha: 0.22)
-                : AppTheme.surface.withValues(alpha: 0.45),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: active ? AppTheme.primary.withValues(alpha: 0.75) : AppTheme.border,
-              width: 0.8,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(12),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: selected ? AppTheme.primary.withValues(alpha: 0.65) : AppTheme.border,
+              ),
             ),
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  server.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: active ? Colors.white : AppTheme.textPrimary,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(title, style: const TextStyle(
+                        color: AppTheme.textPrimary,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                      )),
+                      const SizedBox(height: 3),
+                      Text(subtitle, style: const TextStyle(
+                        color: AppTheme.textSecondary,
+                        fontSize: 10,
+                      )),
+                    ],
                   ),
                 ),
-              ),
-              Text(
-                server.type.toUpperCase(),
-                style: const TextStyle(
-                  color: AppTheme.textSecondary,
-                  fontSize: 10,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              if (active) ...[
-                const SizedBox(width: 8),
-                const Icon(Icons.check_circle_rounded, color: AppTheme.primarySoft, size: 18),
+                if (selected)
+                  const Icon(Icons.check_circle_rounded, color: AppTheme.primarySoft, size: 18),
               ],
-            ],
+            ),
           ),
         ),
       ),
