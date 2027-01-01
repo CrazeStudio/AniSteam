@@ -347,7 +347,9 @@ class AbyssProxy {
     http.Client? client,
   }) async {
     final videoId = _extractVideoId(pageUrl);
-    if (videoId == null) return const [];
+    if (videoId == null) {
+      throw FormatException('Unsupported Abyss player URL or missing video ID: $pageUrl');
+    }
 
     final httpClient = client ?? http.Client();
     final shouldClose = client == null;
@@ -381,39 +383,39 @@ class AbyssProxy {
         base64Decode(encoded.replaceAll(RegExp(r'\s+'), '')),
       );
       final envelope = jsonDecode(envelopeJson);
-      if (envelope is! Map<String, dynamic>) return const [];
+      if (envelope is! Map<String, dynamic>) throw const FormatException('Abyss metadata envelope was not a JSON object.');
 
       final userId = (envelope['user_id'] ?? '').toString();
       final slug = (envelope['slug'] ?? '').toString();
       final md5Id = (envelope['md5_id'] ?? '').toString();
       final mediaStr = envelope['media'];
-      if (mediaStr is! String || mediaStr.isEmpty) return const [];
+      if (mediaStr is! String || mediaStr.isEmpty) throw const FormatException('Abyss metadata envelope did not contain encrypted media.');
 
       final keyHex = md5Hex('$userId:$slug:$md5Id');
       final encryptedMedia = Uint8List.fromList(latin1.encode(mediaStr));
       final decryptedBytes = aesCtrTransform(encryptedMedia, keyHex);
       final metadata = jsonDecode(utf8.decode(decryptedBytes));
-      if (metadata is! Map<String, dynamic>) return const [];
+      if (metadata is! Map<String, dynamic>) throw const FormatException('Abyss decrypted metadata was not a JSON object.');
       final mp4 = metadata['mp4'];
-      if (mp4 is! Map<String, dynamic>) return const [];
+      if (mp4 is! Map<String, dynamic>) throw const FormatException('Abyss decrypted metadata did not contain MP4 sources.');
 
       final domains = mp4['domains'];
       final sources = mp4['sources'];
       final mp4Md5IdRaw = (mp4['md5_id'] ?? md5Id).toString().trim();
       final mp4Md5IdNumber = int.tryParse(mp4Md5IdRaw);
-      if (mp4Md5IdNumber == null) return const [];
+      if (mp4Md5IdNumber == null) throw const FormatException('Abyss returned an invalid MP4 media ID.');
       final mp4Md5Id = mp4Md5IdNumber.toString();
       if (domains is! List || domains.isEmpty || sources is! List || sources.isEmpty) {
-        return const [];
+        throw const FormatException('Abyss returned no CDN domains or quality sources.');
       }
 
       final primaryDomain = domains.first.toString().trim().toLowerCase();
       if (!RegExp(r'^[a-z0-9.-]+$').hasMatch(primaryDomain) ||
           primaryDomain.startsWith('.') ||
           primaryDomain.endsWith('.') ||
-          primaryDomain.contains('..')) return const [];
+          primaryDomain.contains('..')) throw const FormatException('Abyss returned an invalid CDN domain.');
       final dotIndex = primaryDomain.indexOf('.');
-      if (dotIndex < 1) return const [];
+      if (dotIndex < 1) throw const FormatException('Abyss CDN domain has no subdomain suffix.');
       final domainSuffix = primaryDomain.substring(dotIndex + 1);
 
       final qualities = <AbyssQuality>[];
@@ -446,7 +448,7 @@ class AbyssProxy {
         );
       }
 
-      if (qualities.isEmpty) return const [];
+      if (qualities.isEmpty) throw const FormatException('Abyss metadata contained no valid quality entries.');
       qualities.sort((a, b) => b.size.compareTo(a.size));
 
       _qualitiesByVideoId[videoId] = qualities;
@@ -468,8 +470,6 @@ class AbyssProxy {
         },
         growable: false,
       );
-    } catch (_) {
-      return const [];
     } finally {
       if (shouldClose) httpClient.close();
     }
