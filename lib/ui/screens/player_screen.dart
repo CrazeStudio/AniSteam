@@ -379,6 +379,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
   }
 
+  void _selectVideoTrack(mk.VideoTrack track) {
+    final player = _controller?.player;
+    if (player != null) unawaited(player.setVideoTrack(track));
+    if (mounted) setState(() {});
+  }
+
   void _selectAudioTrack(mk.AudioTrack track) {
     if (track.id == 'auto') {
       _preferredAudioLanguage = null;
@@ -555,6 +561,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
             selectedServer: _selectedServer,
             sources: _sources,
             selectedSource: _selectedSource,
+            videoTracks: _controller?.player.state.tracks.video ?? const [],
+            selectedVideoTrackId: _controller?.player.state.track.video.id,
+            onVideoTrackSelected: _selectVideoTrack,
             audioTracks: _controller?.player.state.tracks.audio ?? const [],
             subtitleTracks: _controller?.player.state.tracks.subtitle ?? const [],
             selectedAudioTrackId: _controller?.player.state.track.audio.id,
@@ -1334,6 +1343,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 selectedServer: _selectedServer,
                 sources: _sources,
                 selectedSource: _selectedSource,
+                videoTracks: _controller?.player.state.tracks.video ?? const [],
+                selectedVideoTrackId: _controller?.player.state.track.video.id,
+                onVideoTrackSelected: _selectVideoTrack,
                 audioTracks: _controller?.player.state.tracks.audio ?? const [],
                 subtitleTracks: _controller?.player.state.tracks.subtitle ?? const [],
                 selectedAudioTrackId: _controller?.player.state.track.audio.id,
