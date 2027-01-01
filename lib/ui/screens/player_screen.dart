@@ -1239,6 +1239,30 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 selectedServer: _selectedServer,
                 sources: _sources,
                 selectedSource: _selectedSource,
+                audioTracks: _controller?.player.state.tracks.audio ?? const [],
+                subtitleTracks: _controller?.player.state.tracks.subtitle ?? const [],
+                selectedAudioTrackId: _controller?.player.state.track.audio.id,
+                selectedSubtitleTrackId: _controller?.player.state.track.subtitle.id,
+                onAudioTrackSelected: (track) {
+                  final player = _controller?.player;
+                  if (player != null) unawaited(player.setAudioTrack(track));
+                },
+                onSubtitleTrackSelected: (track) {
+                  final player = _controller?.player;
+                  if (player != null) unawaited(player.setSubtitleTrack(track));
+                },
+                audioTracks: _controller?.player.state.tracks.audio ?? const [],
+                subtitleTracks: _controller?.player.state.tracks.subtitle ?? const [],
+                selectedAudioTrackId: _controller?.player.state.track.audio.id,
+                selectedSubtitleTrackId: _controller?.player.state.track.subtitle.id,
+                onAudioTrackSelected: (track) {
+                  final player = _controller?.player;
+                  if (player != null) unawaited(player.setAudioTrack(track));
+                },
+                onSubtitleTrackSelected: (track) {
+                  final player = _controller?.player;
+                  if (player != null) unawaited(player.setSubtitleTrack(track));
+                },
                 onEpisodeSelected: (idx) {
                   setState(() {
                     _showSideSheet = false;
