@@ -160,6 +160,18 @@ class AbyssProxy {
     }
   }
 
+  /// Stops the loopback proxy and clears per-video metadata and fragment caches.
+  /// Primarily useful for deterministic tests and application shutdown.
+  static Future<void> shutdown() async {
+    final server = _server;
+    _server = null;
+    _chunkCache.clear();
+    _qualitiesByVideoId.clear();
+    if (server != null) {
+      await server.close(force: true);
+    }
+  }
+
   static Future<void> _listen(HttpServer server) async {
     await for (final request in server) {
       unawaited(_handleRequest(request));
