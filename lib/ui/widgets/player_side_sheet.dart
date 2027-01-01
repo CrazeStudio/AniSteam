@@ -32,6 +32,7 @@ class PlayerSideSheet extends StatefulWidget {
     this.skipSeconds = 10,
     this.fitMode = 'Fit',
     this.autoPlay = true,
+    this.embedMode = false,
     this.onBrightnessChanged,
     this.onVolumeChanged,
     this.onSkipSecondsChanged,
@@ -64,6 +65,7 @@ class PlayerSideSheet extends StatefulWidget {
   final int skipSeconds;
   final String fitMode;
   final bool autoPlay;
+  final bool embedMode;
   final ValueChanged<double>? onBrightnessChanged;
   final ValueChanged<double>? onVolumeChanged;
   final ValueChanged<int>? onSkipSecondsChanged;
@@ -434,6 +436,18 @@ class _PlayerSideSheetState extends State<PlayerSideSheet> {
   }
 
   Widget _buildLanguages() {
+    if (widget.embedMode) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(22),
+          child: Text(
+            'This provider is using its embedded player. Change audio and subtitle languages in that player’s own menu.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: AppTheme.textSecondary, fontSize: 12.5, height: 1.4),
+          ),
+        ),
+      );
+    }
     return ListView(
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 20),
       children: [
