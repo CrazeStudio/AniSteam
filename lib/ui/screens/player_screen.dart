@@ -104,6 +104,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   void _handleControllerTick() {
     final controller = _controller;
     if (controller == null || !controller.value.isInitialized) return;
+    if (_showSideSheet && mounted) setState(() {});
     if (_autoAdvancing || !widget.library.autoplayNext) return;
     final hasNext = _episodeIndex < widget.episodes.length - 1;
     if (!hasNext) return;
@@ -1210,6 +1211,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
               onOpenEpisodesSheet: () => _openSideSheet(0),
               onOpenServersSheet: () => _openSideSheet(1),
               onOpenQuality: () => _openSideSheet(2),
+              onOpenLanguage: () => _openSideSheet(3),
               onCycleSpeed: _cycleSpeed,
               onCycleFit: _cycleFit,
               onLockControls: () {
