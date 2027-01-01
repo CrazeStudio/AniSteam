@@ -50,6 +50,9 @@ jobs:
           if ! grep -q "usesCleartextTraffic" "$MANIFEST"; then
             sed -i 's|<application|<application android:usesCleartextTraffic="true"|' "$MANIFEST"
           fi
+          if ! grep -q "supportsPictureInPicture" "$MANIFEST"; then
+            sed -i 's|<activity|<activity android:supportsPictureInPicture="true"|' "$MANIFEST"
+          fi
 
       - name: Install dependencies
         run: flutter pub get
