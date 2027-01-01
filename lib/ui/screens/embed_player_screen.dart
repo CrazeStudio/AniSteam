@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'dart:convert'; import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
@@ -31,7 +31,7 @@ class _EmbedPlayerScreenState extends State<EmbedPlayerScreen> {
   bool _showTopBar = true;
   bool _blockRedirects = true;
   int _blockedCount = 0;
-  Set<String> _allowedHosts = {};
+  Set<String> _allowedHosts = {}; String _currentBaseUrl = ''; String _currentEmbedUrl = '';
 
   @override
   void initState() {
@@ -75,7 +75,7 @@ class _EmbedPlayerScreenState extends State<EmbedPlayerScreen> {
           onNavigationRequest: (request) {
             final rawUrl = request.url.trim();
             final lower = rawUrl.toLowerCase();
-            if (lower.isEmpty || lower == 'about:blank') {
+            if ((_currentBaseUrl.isNotEmpty && lower == _currentBaseUrl.toLowerCase()) || (_currentEmbedUrl.isNotEmpty && lower == _currentEmbedUrl.toLowerCase())) { return NavigationDecision.navigate; } if (lower.isEmpty || lower == 'about:blank') {
               return NavigationDecision.prevent;
             }
             if (!lower.startsWith('http://') && !lower.startsWith('https://')) {
@@ -149,7 +149,7 @@ class _EmbedPlayerScreenState extends State<EmbedPlayerScreen> {
       _isLoading = true;
       _progress = 0;
     });
-    _controller.loadRequest(uri);
+    _currentEmbedUrl = uri.toString(); _currentBaseUrl = '${uri.scheme}://${uri.host}/'; final escaped = const HtmlEscape(HtmlEscapeMode.attribute).convert(_currentEmbedUrl); final html = '<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no"><style>html,body{margin:0;padding:0;width:100%;height:100%;background:#000;overflow:hidden;}iframe{width:100%;height:100%;border:0;display:block;}</style><script>try{Object.defineProperty(window,"open",{value:function(){return null;},writable:false,configurable:false});}catch(_){try{window.open=function(){return null;};}catch(__){}}</script></head><body><iframe width="640" height="360" src="$escaped" frameborder="0" scrolling="0" allowfullscreen allow="autoplay; fullscreen; encrypted-media; picture-in-picture"></iframe></body></html>'; _controller.loadHtmlString(html, baseUrl: _currentBaseUrl);
   }
 
   void _selectProvider(int index) {
@@ -382,7 +382,7 @@ class _EmbedPlayerScreenState extends State<EmbedPlayerScreen> {
                     IconButton(
                       icon: const Icon(Icons.refresh_rounded, color: Colors.white),
                       tooltip: 'Reload',
-                      onPressed: () => _controller.reload(),
+                      onPressed: _loadCurrentProvider,
                     ),
                     IconButton(
                       icon: Icon(
