@@ -81,8 +81,10 @@ class MediaKitVideoController {
   void _refresh() {
     if (_disposed) return;
     final state = player.state;
-    final width = state.width > 0 ? state.width.toDouble() : 1280.0;
-    final height = state.height > 0 ? state.height.toDouble() : 720.0;
+    final rawWidth = state.width ?? 0;
+    final rawHeight = state.height ?? 0;
+    final width = rawWidth > 0 ? rawWidth.toDouble() : 1280.0;
+    final height = rawHeight > 0 ? rawHeight.toDouble() : 720.0;
     final buffer = state.buffer;
     _value.value = MediaPlayerValue(
       isInitialized: _initialized,
