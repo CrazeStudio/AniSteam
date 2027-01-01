@@ -661,7 +661,7 @@ class _PlayerSideSheetState extends State<PlayerSideSheet> {
           ],
         ),
         Slider(
-          value: widget.brightness.clamp(0.05, 1.0),
+          value: widget.brightness.clamp(0.05, 1.0).toDouble(),
           onChanged: widget.onBrightnessChanged,
         ),
         Row(
@@ -671,7 +671,7 @@ class _PlayerSideSheetState extends State<PlayerSideSheet> {
           ],
         ),
         Slider(
-          value: widget.volume.clamp(0.0, 1.0),
+          value: widget.volume.clamp(0.0, 1.0).toDouble(),
           onChanged: widget.onVolumeChanged,
         ),
         const SizedBox(height: 14),
