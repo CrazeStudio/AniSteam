@@ -29,6 +29,7 @@ class PlayerControls extends StatelessWidget {
     this.onOpenQuality,
     this.onOpenLanguage,
     this.onOpenSettings,
+    this.onOpenPip,
     this.onLockControls,
   });
 
@@ -55,6 +56,7 @@ class PlayerControls extends StatelessWidget {
   final VoidCallback? onOpenQuality;
   final VoidCallback? onOpenLanguage;
   final VoidCallback? onOpenSettings;
+  final VoidCallback? onOpenPip;
   final VoidCallback? onLockControls;
 
   @override
@@ -168,6 +170,12 @@ class PlayerControls extends StatelessWidget {
                               icon: Icons.translate_rounded,
                               label: 'Language',
                               onTap: onOpenLanguage!,
+                            ),
+                          if (onOpenPip != null)
+                            _ActionChip(
+                              icon: Icons.picture_in_picture_alt_rounded,
+                              label: 'PiP',
+                              onTap: onOpenPip!,
                             ),
                           if (onOpenSettings != null)
                             _ActionChip(
