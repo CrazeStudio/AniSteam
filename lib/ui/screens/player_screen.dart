@@ -209,7 +209,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
             setState(() {
               _loading = false;
               _error = 'No native stream was returned by any available server.';
-            });
+            }); _triggerAutoFallback();
           }
         }
         return;
@@ -226,7 +226,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
           setState(() {
             _loading = false;
             _error = e.toString();
-          });
+          }); _triggerAutoFallback();
         }
       }
     }
@@ -301,7 +301,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       final fallbackUrl = _selectedServer == null
           ? null
           : widget.serverRepository.embedUrlForServer(_selectedServer!.id);
-      if ((provider == 'ravok' || provider == 'abyss') &&
+      if ((provider == 'ravok' || provider == 'abyss' || provider.contains('vidout')) &&
           fallbackUrl != null &&
           fallbackUrl.isNotEmpty) {
         _openEmbedFallback(fallbackUrl);
@@ -325,7 +325,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
         setState(() {
           _loading = false;
           _error = 'The selected provider returned an invalid player URL.';
-        });
+        }); _triggerAutoFallback();
       }
       return;
     }
